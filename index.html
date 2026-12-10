@@ -158,12 +158,84 @@
             display: none;
             max-width: 90%;
         }
+
+        
+/* Wachtwoordscherm */
+#toegangsscherm {
+    position: fixed;
+    inset: 0;
+    z-index: 2000;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: #f2f2f2;
+    padding: 20px;
+    box-sizing: border-box;
+}
+
+.toegang-kaart {
+    width: 100%;
+    max-width: 360px;
+    background: white;
+    padding: 25px;
+    border-radius: 10px;
+    box-shadow: 0 2px 12px rgba(0,0,0,0.2);
+    text-align: center;
+}
+
+.toegang-kaart input {
+    width: 100%;
+    padding: 12px;
+    margin: 12px 0;
+    box-sizing: border-box;
+    font-size: 16px;
+}
+
+.toegang-kaart button {
+    width: 100%;
+    padding: 12px;
+    background: #343a40;
+    color: white;
+    border: 0;
+    border-radius: 5px;
+    font-size: 16px;
+    cursor: pointer;
+}
+
+#toegang-fout {
+    color: #dc3545;
+    font-size: 13px;
+}
+
     </style>
 </head>
 <body>
 
+
 <div id="map"></div>
+
+<div id="toegangsscherm">
+    <div class="toegang-kaart">
+        <h2>SV Tuindorp</h2>
+        <p>Voer het wachtwoord in om de speelkaart te bekijken.</p>
+
+        <form onsubmit="controleerWachtwoord(event)">
+            <input
+                type="password"
+                id="toegang-wachtwoord"
+                placeholder="Wachtwoord"
+                autocomplete="current-password"
+                required
+            >
+            <button type="submit">Open de kaart</button>
+        </form>
+
+        <p id="toegang-fout" aria-live="polite"></p>
+    </div>
+</div>
+
 <div id="foutmelding" class="foutmelding"></div>
+
 
 <!-- Leaflet JS -->
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
@@ -175,6 +247,10 @@
     // ==========================================
     // 1. CONFIGURATIE
     // ==========================================
+
+    
+const kaartWachtwoord = 'tuindorp1954';
+
 
     // Gepubliceerde CSV-link van het tabblad 'Overzicht'
     const sheetCsvUrl = 'https://docs.google.com/spreadsheets/d/e/2PACX-1vQfsQ_j40n406CV__mKZBDbh33chuihEUlfCB8kG6qtghkiCg_hdQ5FO-v9nwkMgi_wW-2Dv9sBiMj-/pub?gid=352098749&single=true&output=csv';
@@ -363,31 +439,35 @@
                             <span class="popup-meta">Laatste vrijwilligerscheck: ${laatsteCheck}</span>
                         `;
 
-                        if (heeftInspectieActie) {
-                            popupHtml += `
-                                <div class="sectie-blok blok-inspectie-open">
-                                    <strong>📋 Jaarinspectie — Actie open:</strong>
-                                    ${formatActieLijst(inspectieActiesRaw)}
-                                </div>`;
-                        } else {
-                            popupHtml += `
-                                <div class="sectie-blok blok-ok">
-                                    <strong>📋 Jaarinspectie:</strong> Geen openstaande punten
-                                </div>`;
-                        }
+                        
+// EERST: vrijwilligers
+if (heeftVrijwilligerActie) {
+    popupHtml += `
+        <div class="sectie-blok blok-vrijwilliger-open">
+            <strong>🔧 Vrijwilligers — Actie open:</strong>
+            ${formatActieLijst(vrijwilligerActiesRaw)}
+        </div>`;
+} else {
+    popupHtml += `
+        <div class="sectie-blok blok-ok">
+            <strong>🔧 Vrijwilligers:</strong> Geen openstaande acties
+        </div>`;
+}
 
-                        if (heeftVrijwilligerActie) {
-                            popupHtml += `
-                                <div class="sectie-blok blok-vrijwilliger-open">
-                                    <strong>🔧 Vrijwilligers — Actie open:</strong>
-                                    ${formatActieLijst(vrijwilligerActiesRaw)}
-                                </div>`;
-                        } else {
-                            popupHtml += `
-                                <div class="sectie-blok blok-ok">
-                                    <strong>🔧 Vrijwilligers:</strong> Geen openstaande acties
-                                </div>`;
-                        }
+// DAARNA: jaarinspectie
+if (heeftInspectieActie) {
+    popupHtml += `
+        <div class="sectie-blok blok-inspectie-open">
+            <strong>📋 Jaarinspectie — Actie open:</strong>
+            ${formatActieLijst(inspectieActiesRaw)}
+        </div>`;
+} else {
+    popupHtml += `
+        <div class="sectie-blok blok-ok">
+            <strong>📋 Jaarinspectie:</strong> Geen openstaande punten
+        </div>`;
+}
+
 
                         popupHtml += `<div class="knoppen-rij">`;
 
@@ -426,7 +506,29 @@
         }
     }
 
+    
+function controleerWachtwoord(event) {
+    event.preventDefault();
+
+    const ingevoerd = document.getElementById('toegang-wachtwoord').value;
+    const foutmelding = document.getElementById('toegang-fout');
+
+    if (ingevoerd === kaartWachtwoord) {
+        sessionStorage.setItem('svtuindorpToegang', 'ja');
+        document.getElementById('toegangsscherm').style.display = 'none';
+        laadGegevens();
+    } else {
+        foutmelding.textContent = 'Wachtwoord is niet juist.';
+        document.getElementById('toegang-wachtwoord').value = '';
+    }
+}
+
+// Bij een eerder geopend tabblad de toegang onthouden
+if (sessionStorage.getItem('svtuindorpToegang') === 'ja') {
+    document.getElementById('toegangsscherm').style.display = 'none';
     laadGegevens();
+}
+
 </script>
 </body>
 </html>
