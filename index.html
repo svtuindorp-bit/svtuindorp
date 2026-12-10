@@ -1,0 +1,432 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Speeltuin Beheer & Statuskaart</title>
+
+    <!-- Leaflet CSS -->
+    <link
+        rel="stylesheet"
+        href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+    />
+
+    <style>
+        body {
+            margin: 0;
+            font-family: Arial, sans-serif;
+        }
+
+        #map {
+            height: 100vh;
+            width: 100%;
+        }
+
+        /* Pop-up opmaak */
+        .leaflet-popup-content {
+            min-width: 250px;
+            max-width: 320px;
+        }
+
+        .popup-titel {
+            font-size: 16px;
+            font-weight: bold;
+            margin-bottom: 4px;
+            color: #222;
+        }
+
+        .popup-meta {
+            font-size: 12px;
+            color: #666;
+            margin-bottom: 8px;
+            display: block;
+        }
+
+        .sectie-blok {
+            padding: 8px 10px;
+            border-radius: 4px;
+            margin: 8px 0;
+            font-size: 13px;
+            border-left: 4px solid #ccc;
+            line-height: 1.4;
+        }
+
+        .sectie-blok ul {
+            margin: 4px 0 0 0;
+            padding-left: 18px;
+        }
+
+        .sectie-blok li {
+            margin-bottom: 4px;
+        }
+
+        .blok-inspectie-open {
+            background: #fff8f1;
+            border-left-color: #fd7e14;
+        }
+
+        .blok-vrijwilliger-open {
+            background: #fff5f5;
+            border-left-color: #dc3545;
+        }
+
+        .blok-ok {
+            background: #f0fff4;
+            border-left-color: #28a745;
+            color: #1e7e34;
+        }
+
+        /* Knoppen in pop-up */
+        .knoppen-rij {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 6px;
+            margin-top: 10px;
+        }
+
+        .btn {
+            display: inline-block;
+            padding: 6px 10px;
+            color: white !important;
+            text-decoration: none;
+            border-radius: 4px;
+            font-size: 12px;
+            font-weight: bold;
+            text-align: center;
+        }
+
+        .btn:hover {
+            opacity: 0.9;
+        }
+
+        .btn-inspectie {
+            background: #fd7e14;
+        }
+
+        .btn-foto {
+            background: #007bff;
+        }
+
+        .btn-melden {
+            background: #343a40;
+            width: 100%;
+            margin-top: 4px;
+            box-sizing: border-box;
+        }
+
+        /* Legenda styling */
+        .legenda {
+            background: white;
+            padding: 10px 14px;
+            border-radius: 6px;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.25);
+            font-size: 13px;
+            line-height: 1.6;
+        }
+
+        .legenda h4 {
+            margin: 0 0 6px 0;
+            font-size: 14px;
+        }
+
+        .legenda-item {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .bolletje {
+            width: 12px;
+            height: 12px;
+            border-radius: 50%;
+            display: inline-block;
+            border: 1.5px solid #fff;
+            box-shadow: 0 0 2px rgba(0,0,0,0.5);
+        }
+
+        /* Foutmelding banner */
+        .foutmelding {
+            position: absolute;
+            z-index: 1000;
+            top: 10px;
+            left: 50%;
+            transform: translateX(-50%);
+            background: #dc3545;
+            color: white;
+            padding: 10px 15px;
+            border-radius: 5px;
+            display: none;
+            max-width: 90%;
+        }
+    </style>
+</head>
+<body>
+
+<div id="map"></div>
+<div id="foutmelding" class="foutmelding"></div>
+
+<!-- Leaflet JS -->
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+
+<!-- PapaParse -->
+<script src="https://cdnjs.cloudflare.com/ajax/libs/PapaParse/5.4.1/papaparse.min.js"></script>
+
+<script>
+    // ==========================================
+    // 1. CONFIGURATIE
+    // ==========================================
+
+    // Gepubliceerde CSV-link van het tabblad 'Overzicht'
+    const sheetCsvUrl = 'https://docs.google.com/spreadsheets/d/e/2PACX-1vQfsQ_j40n406CV__mKZBDbh33chuihEUlfCB8kG6qtghkiCg_hdQ5FO-v9nwkMgi_wW-2Dv9sBiMj-/pub?gid=352098749&single=true&output=csv';
+
+    // Link naar jullie Google Formulier voor nieuwe meldingen
+    const googleFormUrl = 'https://forms.gle/Pfhkmhfxv14iWkT28';
+
+    // Midden van de speeltuin (Latitude, Longitude)
+    const centerLat = 51.97491106;
+    const centerLng = 5.669301921;
+    const zoomLevel = 18;
+
+
+    // ==========================================
+    // 2. HULPFUNCTIES
+    // ==========================================
+
+    function toonFoutmelding(bericht) {
+        const element = document.getElementById('foutmelding');
+        element.textContent = bericht;
+        element.style.display = 'block';
+    }
+
+    function verbergFoutmelding() {
+        document.getElementById('foutmelding').style.display = 'none';
+    }
+
+    function escapeHTML(value) {
+        return String(value ?? '').replace(/[&<>"']/g, function(char) {
+            return {
+                '&': '&amp;',
+                '<': '&lt;',
+                '>': '&gt;',
+                '"': '&quot;',
+                "'": '&#39;'
+            }[char];
+        });
+    }
+
+    function formatActieLijst(tekst) {
+        const items = String(tekst)
+            .split('•')
+            .map(item => item.trim())
+            .filter(item => item.length > 0);
+
+        if (items.length <= 1) {
+            return escapeHTML(tekst);
+        }
+
+        const listItems = items.map(item => `<li>${escapeHTML(item)}</li>`).join('');
+        return `<ul>${listItems}</ul>`;
+    }
+
+
+    // ==========================================
+    // 3. KAART & LAGEN INITIALISEREN
+    // ==========================================
+
+    const luchtfoto = L.tileLayer(
+        'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
+        {
+            attribution: 'Tiles &copy; Esri',
+            maxZoom: 20
+        }
+    );
+
+    const osmTopo = L.tileLayer(
+        'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+        {
+            attribution: '&copy; OpenStreetMap bijdragers',
+            maxZoom: 20
+        }
+    );
+
+    const map = L.map('map', {
+        center: [centerLat, centerLng],
+        zoom: zoomLevel,
+        layers: [luchtfoto]
+    });
+
+    // Kaartlagen-menu rechtsboven toevoegen
+    const basisKaarten = {
+        "🛰️ Luchtfoto": luchtfoto,
+        "🗺️ OpenStreetMap (Kaart)": osmTopo
+    };
+    L.control.layers(basisKaarten, null, { position: 'topright' }).addTo(map);
+
+    // Legenda rechtsonder toevoegen
+    const legenda = L.control({ position: 'bottomright' });
+    legenda.onAdd = function() {
+        const div = L.DomUtil.create('div', 'legenda');
+        div.innerHTML = `
+            <h4>Status Speeltoestellen</h4>
+            <div class="legenda-item"><span class="bolletje" style="background:#dc3545;"></span> Actie vereist (Vrijwilliger)</div>
+            <div class="legenda-item"><span class="bolletje" style="background:#fd7e14;"></span> Actie vereist (Jaarinspectie)</div>
+            <div class="legenda-item"><span class="bolletje" style="background:#28a745;"></span> In orde / Opgelost</div>
+            <div class="legenda-item"><span class="bolletje" style="background:#6c757d;"></span> Nog niet gecontroleerd</div>
+        `;
+        return div;
+    };
+    legenda.addTo(map);
+
+
+    // ==========================================
+    // 4. CSV GEGEVENS OPHALEN & MARKERS TONEN
+    // ==========================================
+
+    async function laadGegevens() {
+        if (!sheetCsvUrl || sheetCsvUrl === 'PLAK_HIER_JOUW_CSV_LINK') {
+            toonFoutmelding('Vul eerst de CSV-link in.');
+            return;
+        }
+
+        try {
+            const response = await fetch(sheetCsvUrl);
+            if (!response.ok) {
+                throw new Error('CSV kon niet worden opgehaald.');
+            }
+
+            const csvText = await response.text();
+
+            Papa.parse(csvText, {
+                header: true,
+                skipEmptyLines: true,
+                transformHeader: function(header) {
+                    return header.replace(/^﻿/, '').trim();
+                },
+
+                complete: function(results) {
+                    function findColumn(row, names) {
+                        const key = Object.keys(row).find(k =>
+                            names.includes(k.trim().toLowerCase())
+                        );
+                        return key ? row[key] : undefined;
+                    }
+
+                    function parseCoordinate(value) {
+                        if (value === undefined || value === null) return NaN;
+                        return parseFloat(String(value).trim().replace(',', '.'));
+                    }
+
+                    verbergFoutmelding();
+
+                    results.data.forEach(row => {
+                        const lat = parseCoordinate(findColumn(row, ['lat', 'latitude']));
+                        const lng = parseCoordinate(findColumn(row, ['lng', 'lon', 'long', 'longitude']));
+
+                        if (
+                            !Number.isFinite(lat) ||
+                            !Number.isFinite(lng) ||
+                            lat < -90 || lat > 90 ||
+                            lng < -180 || lng > 180
+                        ) {
+                            return;
+                        }
+
+                        const toestel = escapeHTML(findColumn(row, ['toestel']));
+                        const status = String(findColumn(row, ['huidige_status']) || '').trim();
+                        const laatsteCheck = escapeHTML(findColumn(row, ['laatste_check']) || '-');
+
+                        const vrijwilligerActiesRaw = String(findColumn(row, ['openstaande_acties']) || '').trim();
+                        const inspectieActiesRaw = String(findColumn(row, ['inspectie_acties']) || '').trim();
+
+                        const laatsteFoto = String(findColumn(row, ['laatste_foto']) || '').trim();
+                        const inspectieFotoRaw = String(findColumn(row, ['inspectie_foto']) || '').trim();
+
+                        const heeftVrijwilligerActie =
+                            vrijwilligerActiesRaw !== '' &&
+                            vrijwilligerActiesRaw !== 'Geen openstaande punten';
+
+                        const heeftInspectieActie =
+                            inspectieActiesRaw !== '' &&
+                            inspectieActiesRaw !== 'Geen openstaande inspectiepunten';
+
+                        let kleur = '#6c757d'; // Grijs
+                        if (heeftVrijwilligerActie || status === 'Actie vereist') {
+                            kleur = '#dc3545'; // Rood
+                        } else if (heeftInspectieActie) {
+                            kleur = '#fd7e14'; // Oranje
+                        } else if (status === 'OK (Routinecontrole)' || status === 'Opgelost') {
+                            kleur = '#28a745'; // Groen
+                        }
+
+                        let popupHtml = `
+                            <div class="popup-titel">${toestel}</div>
+                            <span class="popup-meta">Laatste vrijwilligerscheck: ${laatsteCheck}</span>
+                        `;
+
+                        if (heeftInspectieActie) {
+                            popupHtml += `
+                                <div class="sectie-blok blok-inspectie-open">
+                                    <strong>📋 Jaarinspectie — Actie open:</strong>
+                                    ${formatActieLijst(inspectieActiesRaw)}
+                                </div>`;
+                        } else {
+                            popupHtml += `
+                                <div class="sectie-blok blok-ok">
+                                    <strong>📋 Jaarinspectie:</strong> Geen openstaande punten
+                                </div>`;
+                        }
+
+                        if (heeftVrijwilligerActie) {
+                            popupHtml += `
+                                <div class="sectie-blok blok-vrijwilliger-open">
+                                    <strong>🔧 Vrijwilligers — Actie open:</strong>
+                                    ${formatActieLijst(vrijwilligerActiesRaw)}
+                                </div>`;
+                        } else {
+                            popupHtml += `
+                                <div class="sectie-blok blok-ok">
+                                    <strong>🔧 Vrijwilligers:</strong> Geen openstaande acties
+                                </div>`;
+                        }
+
+                        popupHtml += `<div class="knoppen-rij">`;
+
+                        if (inspectieFotoRaw) {
+                            const fotos = inspectieFotoRaw.split(';').map(u => u.trim()).filter(Boolean);
+                            fotos.forEach((url, index) => {
+                                const label = fotos.length > 1 ? `📷 Inspectiefoto ${index + 1}` : '📷 Inspectiefoto';
+                                popupHtml += `<a href="${escapeHTML(url)}" target="_blank" rel="noopener noreferrer" class="btn btn-inspectie">${label}</a>`;
+                            });
+                        }
+
+                        if (laatsteFoto) {
+                            popupHtml += `<a href="${escapeHTML(laatsteFoto)}" target="_blank" rel="noopener noreferrer" class="btn btn-foto">📷 Laatste foto</a>`;
+                        }
+
+                        if (googleFormUrl && googleFormUrl !== 'PLAK_HIER_JOUW_FORMULIER_LINK') {
+                            popupHtml += `<a href="${escapeHTML(googleFormUrl)}" target="_blank" rel="noopener noreferrer" class="btn btn-melden">➕ Nieuwe melding maken</a>`;
+                        }
+
+                        popupHtml += `</div>`;
+
+                        L.circleMarker([lat, lng], {
+                            radius: 10,
+                            fillColor: kleur,
+                            color: '#ffffff',
+                            weight: 2,
+                            opacity: 1,
+                            fillOpacity: 0.95
+                        }).addTo(map).bindPopup(popupHtml);
+                    });
+                }
+            });
+        } catch (err) {
+            console.error(err);
+            toonFoutmelding('Fout bij het laden van de kaartgegevens: ' + err.message);
+        }
+    }
+
+    laadGegevens();
+</script>
+</body>
+</html>
