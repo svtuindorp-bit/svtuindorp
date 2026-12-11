@@ -76,6 +76,24 @@
             color: #1e7e34;
         }
 
+
+        .actie-kaart {
+            border: 1px solid #ddd;
+            border-radius: 4px;
+            padding: 7px 8px;
+            margin-top: 7px;
+            background: #fff;
+        }
+        .actie-kaart small {
+            display: block;
+            color: #555;
+            margin-top: 3px;
+        }
+        .actie-status-open { border-left: 4px solid #dc3545; }
+        .actie-status-gedaan { border-left: 4px solid #fd7e14; }
+        .actie-status-gecontroleerd { border-left: 4px solid #28a745; }
+        .actie-fotos a { margin: 4px 4px 0 0; display: inline-block; }
+
         /* Knoppen in pop-up */
         .knoppen-rij {
             display: flex;
@@ -255,6 +273,9 @@ const kaartWachtwoord = 'tuindorp1954';
     // Gepubliceerde CSV-link van het tabblad 'Overzicht'
     const sheetCsvUrl = 'https://docs.google.com/spreadsheets/d/e/2PACX-1vQfsQ_j40n406CV__mKZBDbh33chuihEUlfCB8kG6qtghkiCg_hdQ5FO-v9nwkMgi_wW-2Dv9sBiMj-/pub?gid=352098749&single=true&output=csv';
 
+    // Gepubliceerde CSV-link van het tabblad 'KaartActies'
+    const actiesCsvUrl = 'https://docs.google.com/spreadsheets/d/e/2PACX-1vQfsQ_j40n406CV__mKZBDbh33chuihEUlfCB8kG6qtghkiCg_hdQ5FO-v9nwkMgi_wW-2Dv9sBiMj-/pub?gid=1672610351&single=true&output=csv';
+
     // Link naar jullie Google Formulier voor nieuwe meldingen
     const googleFormUrl = 'https://forms.gle/Pfhkmhfxv14iWkT28';
 
@@ -355,156 +376,227 @@ const kaartWachtwoord = 'tuindorp1954';
 
 
     // ==========================================
-    // 4. CSV GEGEVENS OPHALEN & MARKERS TONEN
+    // 4. CSV-GEGEVENS OPHALEN & MARKERS TONEN
     // ==========================================
 
+    function parseCsv(url) {
+        return fetch(url).then(response => {
+            if (!response.ok) throw new Error('CSV kon niet worden opgehaald: ' + url);
+            return response.text();
+        }).then(csvText => new Promise((resolve, reject) => {
+            Papa.parse(csvText, {
+                header: true,
+                skipEmptyLines: true,
+                transformHeader: header => header.replace(/^\uFEFF/, '').trim(),
+                complete: results => resolve(results.data),
+                error: error => reject(error)
+            });
+        }));
+    }
+
+    function findColumn(row, names) {
+        const key = Object.keys(row).find(k =>
+            names.includes(k.trim().toLowerCase())
+        );
+        return key ? row[key] : undefined;
+    }
+
+    function parseCoordinate(value) {
+        if (value === undefined || value === null) return NaN;
+        return parseFloat(String(value).trim().replace(',', '.'));
+    }
+
+    function sleutel(value) {
+        return String(value ?? '').trim();
+    }
+
+    function veiligeUrl(value) {
+        const raw = String(value ?? '').trim();
+        try {
+            const url = new URL(raw);
+            return ['http:', 'https:'].includes(url.protocol) ? url.href : '';
+        } catch (_) {
+            return '';
+        }
+    }
+
+    function maakActieHtml(actie) {
+        const status = sleutel(actie.Status);
+        const statusLower = status.toLowerCase();
+        const cssStatus = statusLower === 'gecontroleerd'
+            ? 'actie-status-gecontroleerd'
+            : (statusLower === 'gedaan' ? 'actie-status-gedaan' : 'actie-status-open');
+
+        let html = `<div class="actie-kaart ${cssStatus}">`;
+        html += `<strong>${escapeHTML(actie.Toestel || actie.Categorie || 'Inspectieactie')}</strong>`;
+        html += `<small>Actienummer: ${escapeHTML(actie.actie_id || '-')} · Status: ${escapeHTML(status || 'Open')}</small>`;
+
+        if (actie.Urgentie) html += `<small>Urgentie: ${escapeHTML(actie.Urgentie)}</small>`;
+        if (actie.Constatering) html += `<p><strong>Constatering:</strong> ${escapeHTML(actie.Constatering)}</p>`;
+        if (actie.Opmerking) html += `<p><strong>Opmerking inspectie:</strong> ${escapeHTML(actie.Opmerking)}</p>`;
+        if (actie.Advies) html += `<p><strong>Advies:</strong> ${escapeHTML(actie.Advies)}</p>`;
+        if (actie.UitgevoerdeWerkzaamheden) html += `<p><strong>Uitgevoerd werk:</strong> ${escapeHTML(actie.UitgevoerdeWerkzaamheden)}</p>`;
+        if (actie.ControleOpmerking) html += `<p><strong>Opmerking controle:</strong> ${escapeHTML(actie.ControleOpmerking)}</p>`;
+
+        const fotos = String(actie.Fotos || '').split(';').map(veiligeUrl).filter(Boolean);
+        if (fotos.length) {
+            html += '<div class="actie-fotos">';
+            fotos.forEach((url, index) => {
+                html += `<a href="${escapeHTML(url)}" target="_blank" rel="noopener noreferrer">📷 Foto ${index + 1}</a>`;
+            });
+            html += '</div>';
+        }
+
+        if (actie.LaatsteUpdate) {
+            html += `<small>Laatste update: ${escapeHTML(actie.LaatsteUpdate)}</small>`;
+        }
+        html += '</div>';
+        return html;
+    }
+
     async function laadGegevens() {
-        if (!sheetCsvUrl || sheetCsvUrl === 'PLAK_HIER_JOUW_CSV_LINK') {
-            toonFoutmelding('Vul eerst de CSV-link in.');
+        if (!sheetCsvUrl || !actiesCsvUrl) {
+            toonFoutmelding('Een of meer CSV-links ontbreken.');
             return;
         }
 
         try {
-            const response = await fetch(sheetCsvUrl);
-            if (!response.ok) {
-                throw new Error('CSV kon niet worden opgehaald.');
-            }
+            const [toestellen, acties] = await Promise.all([
+                parseCsv(sheetCsvUrl),
+                parseCsv(actiesCsvUrl)
+            ]);
 
-            const csvText = await response.text();
+            // Groepeer alle inspectieacties per vaste ToestelID.
+            const actiesPerToestel = new Map();
+            acties.forEach(actie => {
+                const id = sleutel(findColumn(actie, ['toestelid']));
+                if (!id) return;
+                if (!actiesPerToestel.has(id)) actiesPerToestel.set(id, []);
+                actiesPerToestel.get(id).push(actie);
+            });
 
-            Papa.parse(csvText, {
-                header: true,
-                skipEmptyLines: true,
-                transformHeader: function(header) {
-                    return header.replace(/^﻿/, '').trim();
-                },
+            verbergFoutmelding();
 
-                complete: function(results) {
-                    function findColumn(row, names) {
-                        const key = Object.keys(row).find(k =>
-                            names.includes(k.trim().toLowerCase())
-                        );
-                        return key ? row[key] : undefined;
-                    }
+            toestellen.forEach(row => {
+                const lat = parseCoordinate(findColumn(row, ['lat', 'latitude']));
+                const lng = parseCoordinate(findColumn(row, ['lng', 'lon', 'long', 'longitude']));
 
-                    function parseCoordinate(value) {
-                        if (value === undefined || value === null) return NaN;
-                        return parseFloat(String(value).trim().replace(',', '.'));
-                    }
+                if (
+                    !Number.isFinite(lat) || !Number.isFinite(lng) ||
+                    lat < -90 || lat > 90 || lng < -180 || lng > 180
+                ) return;
 
-                    verbergFoutmelding();
+                // ToestelID is in beide tabbladen exact dezelfde tekstcode,
+                // bijvoorbeeld '#03 | Stelten'.
+                const toestelId = sleutel(findColumn(row, ['toestelid']));
+                const toestel = escapeHTML(toestelId || findColumn(row, ['toestel']) || 'Speeltoestel');
+                const status = sleutel(findColumn(row, ['huidige_status']));
+                const laatsteCheck = escapeHTML(findColumn(row, ['laatste_check']) || '-');
+                const vrijwilligerActiesRaw = sleutel(findColumn(row, ['openstaande_acties']));
+                const laatsteFoto = sleutel(findColumn(row, ['laatste_foto']));
+                const inspectieFotoRaw = sleutel(findColumn(row, ['inspectie_foto']));
 
-                    results.data.forEach(row => {
-                        const lat = parseCoordinate(findColumn(row, ['lat', 'latitude']));
-                        const lng = parseCoordinate(findColumn(row, ['lng', 'lon', 'long', 'longitude']));
+                const toestelActies = toestelId ? (actiesPerToestel.get(toestelId) || []) : [];
+                const openActies = toestelActies.filter(a => {
+                    const s = sleutel(a.Status).toLowerCase();
+                    return s === 'open' || s === 'gedaan';
+                });
+                const afgerondeActies = toestelActies.filter(a =>
+                    sleutel(a.Status).toLowerCase() === 'gecontroleerd'
+                );
 
-                        if (
-                            !Number.isFinite(lat) ||
-                            !Number.isFinite(lng) ||
-                            lat < -90 || lat > 90 ||
-                            lng < -180 || lng > 180
-                        ) {
-                            return;
-                        }
+                const heeftVrijwilligerActie = vrijwilligerActiesRaw !== '' &&
+                    vrijwilligerActiesRaw !== 'Geen openstaande punten';
+                const heeftOpenActies = openActies.length > 0;
+                const heeftInspectieActie = sleutel(findColumn(row, ['inspectie_acties'])) !== '' &&
+                    sleutel(findColumn(row, ['inspectie_acties'])) !== 'Geen openstaande inspectiepunten';
 
-                        const toestel = escapeHTML(findColumn(row, ['toestel']));
-                        const status = String(findColumn(row, ['huidige_status']) || '').trim();
-                        const laatsteCheck = escapeHTML(findColumn(row, ['laatste_check']) || '-');
+                let kleur = '#6c757d';
+                if (heeftVrijwilligerActie || openActies.some(a => sleutel(a.Status).toLowerCase() === 'open') || status === 'Actie vereist') {
+                    kleur = '#dc3545';
+                } else if (openActies.some(a => sleutel(a.Status).toLowerCase() === 'gedaan') || heeftInspectieActie) {
+                    kleur = '#fd7e14';
+                } else if (afgerondeActies.length > 0 || status === 'OK (Routinecontrole)' || status === 'Opgelost') {
+                    kleur = '#28a745';
+                }
 
-                        const vrijwilligerActiesRaw = String(findColumn(row, ['openstaande_acties']) || '').trim();
-                        const inspectieActiesRaw = String(findColumn(row, ['inspectie_acties']) || '').trim();
+                let popupHtml = `
+                    <div class="popup-titel">${toestel}</div>
+                    <span class="popup-meta">Laatste vrijwilligerscheck: ${laatsteCheck}</span>
+                `;
 
-                        const laatsteFoto = String(findColumn(row, ['laatste_foto']) || '').trim();
-                        const inspectieFotoRaw = String(findColumn(row, ['inspectie_foto']) || '').trim();
+                if (heeftVrijwilligerActie) {
+                    popupHtml += `
+                        <div class="sectie-blok blok-vrijwilliger-open">
+                            <strong>🔧 Vrijwilligers — openstaande melding:</strong>
+                            ${formatActieLijst(vrijwilligerActiesRaw)}
+                        </div>`;
+                } else {
+                    popupHtml += `
+                        <div class="sectie-blok blok-ok">
+                            <strong>🔧 Vrijwilligers:</strong> Geen openstaande meldingen
+                        </div>`;
+                }
 
-                        const heeftVrijwilligerActie =
-                            vrijwilligerActiesRaw !== '' &&
-                            vrijwilligerActiesRaw !== 'Geen openstaande punten';
+                popupHtml += '<div class="sectie-blok blok-inspectie-open"><strong>📋 Inspectie en opvolging</strong>';
+                if (heeftOpenActies) {
+                    popupHtml += '<p><strong>Openstaande acties</strong></p>';
+                    openActies.forEach(actie => { popupHtml += maakActieHtml(actie); });
+                } else {
+                    popupHtml += '<p>Geen openstaande inspectieacties.</p>';
+                }
 
-                        const heeftInspectieActie =
-                            inspectieActiesRaw !== '' &&
-                            inspectieActiesRaw !== 'Geen openstaande inspectiepunten';
+                if (afgerondeActies.length) {
+                    popupHtml += '<p><strong>Afgeronde acties</strong></p>';
+                    afgerondeActies.forEach(actie => { popupHtml += maakActieHtml(actie); });
+                }
+                popupHtml += '</div>';
 
-                        let kleur = '#6c757d'; // Grijs
-                        if (heeftVrijwilligerActie || status === 'Actie vereist') {
-                            kleur = '#dc3545'; // Rood
-                        } else if (heeftInspectieActie) {
-                            kleur = '#fd7e14'; // Oranje
-                        } else if (status === 'OK (Routinecontrole)' || status === 'Opgelost') {
-                            kleur = '#28a745'; // Groen
-                        }
+                // Toon de oude inspectiesamenvatting alleen als er nog geen
+                // gekoppelde acties uit KaartActies beschikbaar zijn.
+                if (toestelActies.length === 0 && heeftInspectieActie) {
+                    popupHtml += `
+                        <div class="sectie-blok blok-inspectie-open">
+                            <strong>📋 Jaarinspectie — Actie open:</strong>
+                            ${formatActieLijst(findColumn(row, ['inspectie_acties']))}
+                        </div>`;
+                }
 
-                        let popupHtml = `
-                            <div class="popup-titel">${toestel}</div>
-                            <span class="popup-meta">Laatste vrijwilligerscheck: ${laatsteCheck}</span>
-                        `;
+                popupHtml += '<div class="knoppen-rij">';
 
-                        
-// EERST: vrijwilligers
-if (heeftVrijwilligerActie) {
-    popupHtml += `
-        <div class="sectie-blok blok-vrijwilliger-open">
-            <strong>🔧 Vrijwilligers — Actie open:</strong>
-            ${formatActieLijst(vrijwilligerActiesRaw)}
-        </div>`;
-} else {
-    popupHtml += `
-        <div class="sectie-blok blok-ok">
-            <strong>🔧 Vrijwilligers:</strong> Geen openstaande acties
-        </div>`;
-}
-
-// DAARNA: jaarinspectie
-if (heeftInspectieActie) {
-    popupHtml += `
-        <div class="sectie-blok blok-inspectie-open">
-            <strong>📋 Jaarinspectie — Actie open:</strong>
-            ${formatActieLijst(inspectieActiesRaw)}
-        </div>`;
-} else {
-    popupHtml += `
-        <div class="sectie-blok blok-ok">
-            <strong>📋 Jaarinspectie:</strong> Geen openstaande punten
-        </div>`;
-}
-
-
-                        popupHtml += `<div class="knoppen-rij">`;
-
-                        if (inspectieFotoRaw) {
-                            const fotos = inspectieFotoRaw.split(';').map(u => u.trim()).filter(Boolean);
-                            fotos.forEach((url, index) => {
-                                const label = fotos.length > 1 ? `📷 Inspectiefoto ${index + 1}` : '📷 Inspectiefoto';
-                                popupHtml += `<a href="${escapeHTML(url)}" target="_blank" rel="noopener noreferrer" class="btn btn-inspectie">${label}</a>`;
-                            });
-                        }
-
-                        if (laatsteFoto) {
-                            popupHtml += `<a href="${escapeHTML(laatsteFoto)}" target="_blank" rel="noopener noreferrer" class="btn btn-foto">📷 Laatste foto</a>`;
-                        }
-
-                        if (googleFormUrl && googleFormUrl !== 'PLAK_HIER_JOUW_FORMULIER_LINK') {
-                            popupHtml += `<a href="${escapeHTML(googleFormUrl)}" target="_blank" rel="noopener noreferrer" class="btn btn-melden">➕ Nieuwe melding maken</a>`;
-                        }
-
-                        popupHtml += `</div>`;
-
-                        L.circleMarker([lat, lng], {
-                            radius: 10,
-                            fillColor: kleur,
-                            color: '#ffffff',
-                            weight: 2,
-                            opacity: 1,
-                            fillOpacity: 0.95
-                        }).addTo(map).bindPopup(popupHtml);
+                if (inspectieFotoRaw) {
+                    const fotos = inspectieFotoRaw.split(';').map(veiligeUrl).filter(Boolean);
+                    fotos.forEach((url, index) => {
+                        const label = fotos.length > 1 ? `📷 Inspectiefoto ${index + 1}` : '📷 Inspectiefoto';
+                        popupHtml += `<a href="${escapeHTML(url)}" target="_blank" rel="noopener noreferrer" class="btn btn-inspectie">${label}</a>`;
                     });
                 }
+
+                const veiligeLaatsteFoto = veiligeUrl(laatsteFoto);
+                if (veiligeLaatsteFoto) {
+                    popupHtml += `<a href="${escapeHTML(veiligeLaatsteFoto)}" target="_blank" rel="noopener noreferrer" class="btn btn-foto">📷 Laatste foto</a>`;
+                }
+
+                if (googleFormUrl) {
+                    popupHtml += `<a href="${escapeHTML(googleFormUrl)}" target="_blank" rel="noopener noreferrer" class="btn btn-melden">➕ Nieuwe melding maken</a>`;
+                }
+                popupHtml += '</div>';
+
+                L.circleMarker([lat, lng], {
+                    radius: 10,
+                    fillColor: kleur,
+                    color: '#ffffff',
+                    weight: 2,
+                    opacity: 1,
+                    fillOpacity: 0.95
+                }).addTo(map).bindPopup(popupHtml);
             });
         } catch (err) {
             console.error(err);
             toonFoutmelding('Fout bij het laden van de kaartgegevens: ' + err.message);
         }
     }
+
 
     
 function controleerWachtwoord(event) {
