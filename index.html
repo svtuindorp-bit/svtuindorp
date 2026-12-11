@@ -79,7 +79,7 @@
 
         .actie-kaart {
             border: 1px solid #ddd;
-            border-radius: 4px;
+            border-radius: 6px;
             padding: 7px 8px;
             margin-top: 7px;
             background: #fff;
@@ -92,7 +92,68 @@
         .actie-status-open { border-left: 4px solid #dc3545; }
         .actie-status-gedaan { border-left: 4px solid #fd7e14; }
         .actie-status-gecontroleerd { border-left: 4px solid #28a745; }
-        .actie-fotos a { margin: 4px 4px 0 0; display: inline-block; }
+        .actie-samenvatting {
+            cursor: pointer;
+            font-weight: bold;
+            display: block;
+            list-style: none;
+        }
+        .actie-samenvatting::-webkit-details-marker { display: none; }
+        .actie-samenvatting:before {
+            content: '▶';
+            display: inline-block;
+            margin-right: 6px;
+            font-size: 11px;
+        }
+        details[open] > .actie-samenvatting:before { content: '▼'; }
+        .actie-samenvatting-tekst { display: inline; }
+        .actie-samenvatting-meta {
+            display: block;
+            margin: 4px 0 0 18px;
+            color: #555;
+            font-size: 11px;
+            font-weight: normal;
+        }
+        .actie-fotos {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 5px;
+            margin: 7px 0 2px 18px;
+        }
+        .actie-fotos a {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            width: 54px;
+            height: 54px;
+            overflow: hidden;
+            border-radius: 4px;
+            background: #eee;
+            border: 1px solid #ccc;
+            text-decoration: none;
+            color: #333;
+            font-size: 10px;
+        }
+        .actie-fotos img {
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+        }
+        .actie-inhoud { margin: 9px 0 2px 18px; }
+        .btn-reageren {
+            display: inline-block;
+            margin-top: 7px;
+            padding: 8px 10px;
+            background: #343a40;
+            color: #fff !important;
+            border-radius: 4px;
+            text-decoration: none;
+            font-size: 12px;
+            font-weight: bold;
+        }
+        @media (max-width: 480px) {
+            .leaflet-popup-content { min-width: 230px; max-width: 270px; margin: 10px; }
+        }
 
         /* Knoppen in pop-up */
         .knoppen-rij {
@@ -276,8 +337,12 @@ const kaartWachtwoord = 'tuindorp1954';
     // Gepubliceerde CSV-link van het tabblad 'KaartActies'
     const actiesCsvUrl = 'https://docs.google.com/spreadsheets/d/e/2PACX-1vQfsQ_j40n406CV__mKZBDbh33chuihEUlfCB8kG6qtghkiCg_hdQ5FO-v9nwkMgi_wW-2Dv9sBiMj-/pub?gid=1672610351&single=true&output=csv';
 
-    // Link naar jullie Google Formulier voor nieuwe meldingen
+    // Link naar het formulier voor nieuwe, algemene meldingen
     const googleFormUrl = 'https://forms.gle/Pfhkmhfxv14iWkT28';
+
+    // Vooraf ingevulde link naar het vrijwilligersformulier.
+    // entry.724772533 = actie_id, entry.1307869371 = ToestelID.
+    const googleFormVoorafIngevuldUrl = 'https://docs.google.com/forms/d/e/1FAIpQLSfu0qZ3ysKopSSEwJokqESqj8wXQaxX7FnBSg2Fv64AXyH-cg/viewform?usp=pp_url&entry.724772533=test01&entry.1307869371=testtoestel01';
 
     // Midden van de speeltuin (Latitude, Longitude)
     const centerLat = 51.97491106;
@@ -420,38 +485,77 @@ const kaartWachtwoord = 'tuindorp1954';
         }
     }
 
-    function maakActieHtml(actie) {
+    function maakReactieUrl(actie) {
+        const url = new URL(googleFormVoorafIngevuldUrl);
+        url.searchParams.set('entry.724772533', sleutel(actie.actie_id));
+        url.searchParams.set('entry.1307869371', sleutel(actie.ToestelID));
+        return url.href;
+    }
+
+    function fotoWeergaveUrl(url) {
+        // Google Forms-bestanden zijn vaak Drive-deellinks; probeer daarvan
+        // een afbeeldings-URL te maken voor de kleine voorbeeldweergave.
+        const match = url.match(/drive\.google\.com\/(?:file\/d\/|open\?id=|uc\?.*?id=)([a-zA-Z0-9_-]+)/);
+        return match ? `https://drive.google.com/uc?export=view&id=${match[1]}` : url;
+    }
+
+    function maakFotoHtml(fotos) {
+        if (!fotos.length) return '';
+        let html = '<div class="actie-fotos">';
+        fotos.forEach((url, index) => {
+            const afbeeldingUrl = fotoWeergaveUrl(url);
+            html += `<a href="${escapeHTML(url)}" target="_blank" rel="noopener noreferrer" aria-label="Open foto ${index + 1}" onclick="event.stopPropagation()"><img src="${escapeHTML(afbeeldingUrl)}" alt="Foto ${index + 1}" loading="lazy" onerror="this.style.display='none'; this.parentElement.textContent='📷 Foto ${index + 1}';"></a>`;
+        });
+        html += '</div>';
+        return html;
+    }
+
+    function maakActieHtml(actie, invouwbaar = false) {
         const status = sleutel(actie.Status);
         const statusLower = status.toLowerCase();
         const cssStatus = statusLower === 'gecontroleerd'
             ? 'actie-status-gecontroleerd'
             : (statusLower === 'gedaan' ? 'actie-status-gedaan' : 'actie-status-open');
-
-        let html = `<div class="actie-kaart ${cssStatus}">`;
-        html += `<strong>${escapeHTML(actie.Toestel || actie.Categorie || 'Inspectieactie')}</strong>`;
-        html += `<small>Actienummer: ${escapeHTML(actie.actie_id || '-')} · Status: ${escapeHTML(status || 'Open')}</small>`;
-
-        if (actie.Urgentie) html += `<small>Urgentie: ${escapeHTML(actie.Urgentie)}</small>`;
-        if (actie.Constatering) html += `<p><strong>Constatering:</strong> ${escapeHTML(actie.Constatering)}</p>`;
-        if (actie.Opmerking) html += `<p><strong>Opmerking inspectie:</strong> ${escapeHTML(actie.Opmerking)}</p>`;
-        if (actie.Advies) html += `<p><strong>Advies:</strong> ${escapeHTML(actie.Advies)}</p>`;
-        if (actie.UitgevoerdeWerkzaamheden) html += `<p><strong>Uitgevoerd werk:</strong> ${escapeHTML(actie.UitgevoerdeWerkzaamheden)}</p>`;
-        if (actie.ControleOpmerking) html += `<p><strong>Opmerking controle:</strong> ${escapeHTML(actie.ControleOpmerking)}</p>`;
-
+        const titel = actie.Toestel || actie.Categorie || 'Inspectieactie';
         const fotos = String(actie.Fotos || '').split(';').map(veiligeUrl).filter(Boolean);
-        if (fotos.length) {
-            html += '<div class="actie-fotos">';
-            fotos.forEach((url, index) => {
-                html += `<a href="${escapeHTML(url)}" target="_blank" rel="noopener noreferrer">📷 Foto ${index + 1}</a>`;
-            });
-            html += '</div>';
+        const fotoHtml = maakFotoHtml(fotos);
+
+        let inhoud = '';
+        if (actie.Urgentie) inhoud += `<small>Urgentie: ${escapeHTML(actie.Urgentie)}</small>`;
+        if (actie.Constatering) inhoud += `<p><strong>Constatering:</strong> ${escapeHTML(actie.Constatering)}</p>`;
+        if (actie.Opmerking) inhoud += `<p><strong>Opmerking inspectie:</strong> ${escapeHTML(actie.Opmerking)}</p>`;
+        if (actie.Advies) inhoud += `<p><strong>Advies:</strong> ${escapeHTML(actie.Advies)}</p>`;
+        if (actie.UitgevoerdeWerkzaamheden) inhoud += `<p><strong>Uitgevoerd werk:</strong> ${escapeHTML(actie.UitgevoerdeWerkzaamheden)}</p>`;
+        if (actie.ControleOpmerking) inhoud += `<p><strong>Opmerking controle:</strong> ${escapeHTML(actie.ControleOpmerking)}</p>`;
+        if (actie.LaatsteUpdate) inhoud += `<small>Laatste update: ${escapeHTML(actie.LaatsteUpdate)}</small>`;
+
+        const reactieKnop = statusLower === 'open'
+            ? `<a class="btn-reageren" href="${escapeHTML(maakReactieUrl(actie))}" target="_blank" rel="noopener noreferrer">Reageren op deze actie</a>`
+            : '';
+
+        if (invouwbaar) {
+            return `
+                <div class="actie-kaart ${cssStatus}">
+                    <details>
+                        <summary class="actie-samenvatting">
+                            <span class="actie-samenvatting-tekst">${escapeHTML(titel)}</span>
+                            <span class="actie-samenvatting-meta">Actienummer: ${escapeHTML(actie.actie_id || '-')} · Status: ${escapeHTML(status || 'Open')}</span>
+                            ${fotoHtml}
+                        </summary>
+                        <div class="actie-inhoud">${inhoud || '<p>Geen aanvullende informatie.</p>'}</div>
+                    </details>
+                    ${reactieKnop}
+                </div>`;
         }
 
-        if (actie.LaatsteUpdate) {
-            html += `<small>Laatste update: ${escapeHTML(actie.LaatsteUpdate)}</small>`;
-        }
-        html += '</div>';
-        return html;
+        return `
+            <div class="actie-kaart ${cssStatus}">
+                <strong>${escapeHTML(titel)}</strong>
+                <small>Actienummer: ${escapeHTML(actie.actie_id || '-')} · Status: ${escapeHTML(status || 'Open')}</small>
+                <div class="actie-inhoud">${inhoud || '<p>Geen aanvullende informatie.</p>'}</div>
+                ${fotoHtml}
+                ${reactieKnop}
+            </div>`;
     }
 
     async function laadGegevens() {
@@ -541,7 +645,7 @@ const kaartWachtwoord = 'tuindorp1954';
                 popupHtml += '<div class="sectie-blok blok-inspectie-open"><strong>📋 Inspectie en opvolging</strong>';
                 if (heeftOpenActies) {
                     popupHtml += '<p><strong>Openstaande acties</strong></p>';
-                    openActies.forEach(actie => { popupHtml += maakActieHtml(actie); });
+                    openActies.forEach(actie => { popupHtml += maakActieHtml(actie, true); });
                 } else {
                     popupHtml += '<p>Geen openstaande inspectieacties.</p>';
                 }
