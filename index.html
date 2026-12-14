@@ -140,6 +140,7 @@
             object-fit: cover;
         }
         .actie-inhoud { margin: 9px 0 2px 18px; }
+        .actie-inhoud .actie-fotos { margin-left: 0; }
         .btn-reageren {
             display: inline-block;
             margin-top: 7px;
@@ -540,9 +541,11 @@ const kaartWachtwoord = 'tuindorp1954';
                         <summary class="actie-samenvatting">
                             <span class="actie-samenvatting-tekst">${escapeHTML(titel)}</span>
                             <span class="actie-samenvatting-meta">Actienummer: ${escapeHTML(actie.actie_id || '-')} · Status: ${escapeHTML(status || 'Open')}</span>
-                            ${fotoHtml}
                         </summary>
-                        <div class="actie-inhoud">${inhoud || '<p>Geen aanvullende informatie.</p>'}</div>
+                        <div class="actie-inhoud">
+                            ${inhoud || '<p>Geen aanvullende informatie.</p>'}
+                            ${fotoHtml}
+                        </div>
                     </details>
                     ${reactieKnop}
                 </div>`;
