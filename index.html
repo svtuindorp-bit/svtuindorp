@@ -287,12 +287,107 @@
     font-size: 13px;
 }
 
+    
+        /* Beheerdersomgeving */
+        #beheer-open-knop {
+            position: fixed;
+            z-index: 1200;
+            bottom: 18px;
+            left: 12px;
+            padding: 9px 12px;
+            border: 0;
+            border-radius: 6px;
+            background: #343a40;
+            color: #fff;
+            font-size: 13px;
+            font-weight: bold;
+            box-shadow: 0 2px 8px rgba(0,0,0,.25);
+            cursor: pointer;
+        }
+        .beheer-overlay {
+            display: none;
+            position: fixed;
+            inset: 0;
+            z-index: 3000;
+            align-items: center;
+            justify-content: center;
+            padding: 18px;
+            box-sizing: border-box;
+            background: rgba(0,0,0,.58);
+        }
+        .beheer-kaart {
+            width: 100%;
+            max-width: 390px;
+            max-height: 90vh;
+            overflow-y: auto;
+            box-sizing: border-box;
+            padding: 22px;
+            border-radius: 10px;
+            background: #fff;
+            box-shadow: 0 4px 20px rgba(0,0,0,.3);
+            font-family: Arial, sans-serif;
+        }
+        .beheer-kaart h2 { margin: 0 0 8px; font-size: 20px; }
+        .beheer-kaart p { font-size: 14px; line-height: 1.45; }
+        .beheer-knoppen { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
+        .beheer-knoppen button, .beheer-sluiten {
+            border: 0;
+            border-radius: 5px;
+            padding: 10px 12px;
+            cursor: pointer;
+            font-size: 13px;
+            font-weight: bold;
+        }
+        .beheer-primair { background: #1769aa; color: white; }
+        .beheer-secundair { background: #e9ecef; color: #222; }
+        #beheer-login-fout { color: #b02a37; min-height: 18px; font-size: 13px; }
+        #beheer-status { color: #176b35; font-size: 13px; }
+        #google-signin-button { margin-top: 14px; min-height: 42px; }
+        @media (max-width: 480px) {
+            #beheer-open-knop { bottom: 14px; }
+            .beheer-kaart { padding: 18px; }
+        }
+
     </style>
 </head>
 <body>
 
 
 <div id="map"></div>
+
+<button id="beheer-open-knop" type="button" onclick="openBeheeromgeving()">🔐 Beheerder</button>
+
+<div id="beheer-login-scherm" class="beheer-overlay" role="dialog" aria-modal="true" aria-labelledby="beheer-login-titel">
+    <div class="beheer-kaart">
+        <h2 id="beheer-login-titel">SV Tuindorp – Beheerderstoegang</h2>
+        <p>Log in met een Google-account dat door de hoofdbeheerder is toegelaten.</p>
+        <div id="google-signin-button"></div>
+        <p id="beheer-login-fout" aria-live="polite"></p>
+        <div class="beheer-knoppen">
+            <button class="beheer-secundair" type="button" onclick="sluitBeheerVensters()">Sluiten</button>
+        </div>
+    </div>
+</div>
+
+<div id="beheer-paneel-scherm" class="beheer-overlay" role="dialog" aria-modal="true" aria-labelledby="beheer-paneel-titel">
+    <div class="beheer-kaart">
+        <h2 id="beheer-paneel-titel">Beheerdersomgeving</h2>
+        <p id="beheer-status"></p>
+        <p>Je bent ingelogd als beheerder van de SV Tuindorp-speelkaart.</p>
+        <p><strong>Locatie- en fotoinwinning</strong><br>
+        De beveiligde ingang staat klaar. In de volgende stap koppelen we hier het formulier waarmee je de toestellen één voor één opnieuw inmeet en fotografeert.</p>
+        <div class="beheer-knoppen">
+            <button class="beheer-secundair" type="button" onclick="beheerUitloggen()">Uitloggen</button>
+            <button class="beheer-secundair" type="button" onclick="sluitBeheerVensters()">Sluiten</button>
+        </div>
+    </div>
+</div>
+
+<iframe id="svtuindorp-auth-frame" name="svtuindorpAuthFrame" title="Beheerdercontrole" style="display:none"></iframe>
+<form id="svtuindorp-auth-form" method="post" target="svtuindorpAuthFrame" style="display:none">
+    <input type="hidden" name="idToken" id="svtuindorp-id-token">
+</form>
+
 
 <div id="toegangsscherm">
     <div class="toegang-kaart">
@@ -322,6 +417,8 @@
 
 <!-- PapaParse -->
 <script src="https://cdnjs.cloudflare.com/ajax/libs/PapaParse/5.4.1/papaparse.min.js"></script>
+
+<script src="https://accounts.google.com/gsi/client" async defer></script>
 
 <script>
     // ==========================================
@@ -727,6 +824,98 @@ if (sessionStorage.getItem('svtuindorpToegang') === 'ja') {
     document.getElementById('toegangsscherm').style.display = 'none';
     laadGegevens();
 }
+
+
+
+
+    // ==========================================
+    // 5. GOOGLE-BEHEERDERLOGIN
+    // ==========================================
+
+    const googleClientId = '653771607741-708hnt40s9vmte4fs0jag3lp3ekt3uk2.apps.googleusercontent.com';
+    const beheerLoginEndpoint = 'https://script.google.com/macros/s/AKfycbyBEGsuzXfwDC_6lgrKV-c1JNu6gcZVwZMVWdTmuNdmVZkAaLAMa6BXexobBAS3CYsP/exec';
+    let beheerderIngelogd = false;
+    let googleKnopGemaakt = false;
+
+    function openBeheeromgeving() {
+        if (beheerderIngelogd) {
+            document.getElementById('beheer-paneel-scherm').style.display = 'flex';
+            return;
+        }
+        document.getElementById('beheer-login-fout').textContent = '';
+        document.getElementById('beheer-login-scherm').style.display = 'flex';
+        initialiseerGoogleLogin();
+    }
+
+    function sluitBeheerVensters() {
+        document.getElementById('beheer-login-scherm').style.display = 'none';
+        document.getElementById('beheer-paneel-scherm').style.display = 'none';
+    }
+
+    function initialiseerGoogleLogin() {
+        if (googleKnopGemaakt || !window.google || !google.accounts || !google.accounts.id) return;
+
+        google.accounts.id.initialize({
+            client_id: googleClientId,
+            callback: verwerkGoogleInlog
+        });
+
+        google.accounts.id.renderButton(
+            document.getElementById('google-signin-button'),
+            { theme: 'outline', size: 'large', text: 'signin_with', shape: 'rectangular', width: 300 }
+        );
+        googleKnopGemaakt = true;
+    }
+
+    function verwerkGoogleInlog(response) {
+        if (!response || !response.credential) {
+            document.getElementById('beheer-login-fout').textContent =
+                'Google heeft geen geldige inloggegevens teruggegeven.';
+            return;
+        }
+
+        document.getElementById('beheer-login-fout').textContent =
+            'Google-account wordt gecontroleerd…';
+
+        const formulier = document.getElementById('svtuindorp-auth-form');
+        formulier.action = beheerLoginEndpoint;
+        document.getElementById('svtuindorp-id-token').value = response.credential;
+        formulier.submit();
+    }
+
+    window.addEventListener('message', function(event) {
+        const authFrame = document.getElementById('svtuindorp-auth-frame');
+
+        // Alleen berichten accepteren van het iframe waarin onze eigen
+        // Apps Script-controle wordt geladen.
+        if (event.source !== authFrame.contentWindow) return;
+        if (!event.data || event.data.type !== 'SVTUINDORP_AUTH') return;
+
+        const resultaat = event.data.resultaat || {};
+        if (resultaat.toegestaan === true) {
+            beheerderIngelogd = true;
+            document.getElementById('beheer-login-scherm').style.display = 'none';
+            document.getElementById('beheer-status').textContent =
+                'Toegang verleend: ' + (resultaat.email || '') +
+                ' (' + (resultaat.rol || 'Beheerder') + ').';
+            document.getElementById('beheer-paneel-scherm').style.display = 'flex';
+        } else {
+            beheerderIngelogd = false;
+            document.getElementById('beheer-login-fout').textContent =
+                resultaat.melding || 'Geen toegang. Controleer of je account op de whitelist staat.';
+        }
+    });
+
+    function beheerUitloggen() {
+        beheerderIngelogd = false;
+        if (window.google && google.accounts && google.accounts.id) {
+            google.accounts.id.disableAutoSelect();
+        }
+        sluitBeheerVensters();
+        document.getElementById('beheer-login-fout').textContent = '';
+    }
+
+    window.addEventListener('load', initialiseerGoogleLogin);
 
 </script>
 </body>
