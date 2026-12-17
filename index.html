@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>V10_Speeltuin Beheer & Statuskaart</title>
+    <title>V11_Speeltuin Beheer & Statuskaart</title>
 
     <!-- Leaflet CSS -->
     <link
@@ -61,13 +61,13 @@
         }
 
         .blok-inspectie-open {
-            background: #fff8f1;
-            border-left-color: #fd7e14;
+            background: #fff5f5;
+            border-left-color: #dc3545;
         }
 
         .blok-vrijwilliger-open {
-            background: #fff5f5;
-            border-left-color: #dc3545;
+            background: #fff8f1;
+            border-left-color: #fd7e14;
         }
 
         .blok-ok {
@@ -222,6 +222,21 @@
             display: inline-block;
             border: 1.5px solid #fff;
             box-shadow: 0 0 2px rgba(0,0,0,0.5);
+        }
+
+        .status-marker {
+            width: 34px;
+            height: 34px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            border: 2px solid #fff;
+            border-radius: 50%;
+            box-shadow: 0 2px 6px rgba(0,0,0,.4);
+            color: #fff;
+            font-size: 19px;
+            line-height: 1;
+            box-sizing: border-box;
         }
 
         /* Foutmelding banner */
@@ -487,7 +502,8 @@ const kaartWachtwoord = 'tuindorp1954';
     const actiesCsvUrl = 'https://docs.google.com/spreadsheets/d/e/2PACX-1vQfsQ_j40n406CV__mKZBDbh33chuihEUlfCB8kG6qtghkiCg_hdQ5FO-v9nwkMgi_wW-2Dv9sBiMj-/pub?gid=1672610351&single=true&output=csv';
 
     // Link naar het formulier voor nieuwe, algemene meldingen
-    const googleFormUrl = 'https://forms.gle/Pfhkmhfxv14iWkT28';
+    // Vooraf ingevuld meldformulier: entry.622308228 = ToestelID.
+    const googleFormUrl = 'https://docs.google.com/forms/d/e/1FAIpQLSeL0rd9z-I0vAFUuGLyX7GAW6sazTW2PJZ9MDH8vEf4LFsdTg/viewform?usp=pp_url&entry.622308228=';
 
     // Vooraf ingevuld inspecteursformulier: beide velden worden per actie gekoppeld.
     const googleFormKeuringUrl = 'https://docs.google.com/forms/d/e/1FAIpQLSeF_SBvug3CVnipqsQxB6Ftj-HH5nDR-jazXlVJTfb1xxD9wA/viewform?usp=pp_url&entry.1526588889=ActieNummerTest&entry.1166987620=ToestelIDTest';
@@ -587,9 +603,9 @@ const kaartWachtwoord = 'tuindorp1954';
         const div = L.DomUtil.create('div', 'legenda');
         div.innerHTML = `
             <h4>Status Speeltoestellen</h4>
-            <div class="legenda-item"><span class="bolletje" style="background:#dc3545;"></span> Actie vereist (Vrijwilliger)</div>
-            <div class="legenda-item"><span class="bolletje" style="background:#fd7e14;"></span> Actie vereist (Jaarinspectie)</div>
-            <div class="legenda-item"><span class="bolletje" style="background:#28a745;"></span> In orde / Opgelost</div>
+            <div class="legenda-item"><span class="bolletje" style="background:#28a745;"></span> 👍 Alles in orde / opgelost</div>
+            <div class="legenda-item"><span class="bolletje" style="background:#dc3545;"></span> ❗ Actie vereist – Jaarinspectie</div>
+            <div class="legenda-item"><span class="bolletje" style="background:#fd7e14;"></span> ⚠️ Actie vereist – Vrijwilligersmelding</div>
             <div class="legenda-item"><span class="bolletje" style="background:#6c757d;"></span> Nog niet gecontroleerd</div>
         `;
         return div;
@@ -640,6 +656,12 @@ const kaartWachtwoord = 'tuindorp1954';
         } catch (_) {
             return '';
         }
+    }
+
+    function maakMeldingUrl(toestelId) {
+        const url = new URL(googleFormUrl);
+        url.searchParams.set('entry.622308228', sleutel(toestelId));
+        return url.href;
     }
 
     function maakReactieUrl(actie) {
@@ -816,18 +838,27 @@ const kaartWachtwoord = 'tuindorp1954';
                 );
 
                 const heeftVrijwilligerActie = vrijwilligerActiesRaw !== '' &&
-                    vrijwilligerActiesRaw !== 'Geen openstaande punten';
+                    vrijwilligerActiesRaw.toLowerCase() !== 'geen openstaande punten';
                 const heeftOpenActies = openActies.length > 0;
-                const heeftInspectieActie = sleutel(findColumn(row, ['inspectie_acties'])) !== '' &&
-                    sleutel(findColumn(row, ['inspectie_acties'])) !== 'Geen openstaande inspectiepunten';
+                const inspectieActiesRaw = sleutel(findColumn(row, ['inspectie_acties']));
+                const heeftInspectieActie = inspectieActiesRaw !== '' &&
+                    inspectieActiesRaw.toLowerCase() !== 'geen openstaande inspectiepunten';
+
+                // Jaarinspectie krijgt voorrang als beide soorten acties bestaan.
+                const heeftJaarinspectieActie = heeftInspectieActie || openActies.length > 0 ||
+                    status.toLowerCase() === 'actie vereist';
 
                 let kleur = '#6c757d';
-                if (heeftVrijwilligerActie || openActies.some(a => sleutel(a.Status).toLowerCase() === 'open') || status === 'Actie vereist') {
+                let symbool = '•';
+                if (heeftJaarinspectieActie) {
                     kleur = '#dc3545';
-                } else if (openActies.some(a => sleutel(a.Status).toLowerCase() === 'gedaan') || heeftInspectieActie) {
+                    symbool = '❗';
+                } else if (heeftVrijwilligerActie) {
                     kleur = '#fd7e14';
+                    symbool = '⚠️';
                 } else if (afgerondeActies.length > 0 || status === 'OK (Routinecontrole)' || status === 'Opgelost') {
                     kleur = '#28a745';
+                    symbool = '👍';
                 }
 
                 let popupHtml = `
@@ -888,18 +919,21 @@ const kaartWachtwoord = 'tuindorp1954';
                 }
 
                 if (googleFormUrl) {
-                    popupHtml += `<a href="${escapeHTML(googleFormUrl)}" target="_blank" rel="noopener noreferrer" class="btn btn-melden">➕ Nieuwe melding maken</a>`;
+                    popupHtml += `<a href="${escapeHTML(maakMeldingUrl(toestelId))}" target="_blank" rel="noopener noreferrer" class="btn btn-melden">➕ Nieuwe melding maken</a>`;
                 }
                 popupHtml += '</div>';
 
-                L.circleMarker([lat, lng], {
-                    radius: 10,
-                    fillColor: kleur,
-                    color: '#ffffff',
-                    weight: 2,
-                    opacity: 1,
-                    fillOpacity: 0.95
-                }).addTo(map).bindPopup(popupHtml);
+                const statusIcon = L.divIcon({
+                    className: '',
+                    html: `<div class="status-marker" style="background:${kleur}">${symbool}</div>`,
+                    iconSize: [34, 34],
+                    iconAnchor: [17, 17],
+                    popupAnchor: [0, -17]
+                });
+
+                L.marker([lat, lng], { icon: statusIcon })
+                    .addTo(map)
+                    .bindPopup(popupHtml);
             });
         } catch (err) {
             console.error(err);
