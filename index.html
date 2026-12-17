@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>V6_Speeltuin Beheer & Statuskaart</title>
+    <title>V7_Speeltuin Beheer & Statuskaart</title>
 
     <!-- Leaflet CSS -->
     <link
@@ -386,6 +386,7 @@
 <iframe id="svtuindorp-auth-frame" name="svtuindorpAuthFrame" title="Beheerdercontrole" style="display:none"></iframe>
 <form id="svtuindorp-auth-form" method="post" target="svtuindorpAuthFrame" style="display:none">
     <input type="hidden" name="idToken" id="svtuindorp-id-token">
+    <input type="hidden" name="nonce" id="svtuindorp-auth-nonce">
 </form>
 
 
@@ -836,6 +837,7 @@ if (sessionStorage.getItem('svtuindorpToegang') === 'ja') {
     const beheerLoginEndpoint = 'https://script.google.com/macros/s/AKfycbyBEGsuzXfwDC_6lgrKV-c1JNu6gcZVwZMVWdTmuNdmVZkAaLAMa6BXexobBAS3CYsP/exec';
     let beheerderIngelogd = false;
     let googleKnopGemaakt = false;
+    let actieveLoginNonce = '';
 
     function openBeheeromgeving() {
         if (beheerderIngelogd) {
@@ -877,19 +879,33 @@ if (sessionStorage.getItem('svtuindorpToegang') === 'ja') {
         document.getElementById('beheer-login-fout').textContent =
             'Google-account wordt gecontroleerd…';
 
+        // Unieke code om het antwoord bij precies deze inlogpoging te herkennen.
+        const nonceBytes = new Uint8Array(16);
+        window.crypto.getRandomValues(nonceBytes);
+        actieveLoginNonce = Array.from(nonceBytes)
+            .map(b => b.toString(16).padStart(2, '0')).join('');
+
         const formulier = document.getElementById('svtuindorp-auth-form');
         formulier.action = beheerLoginEndpoint;
         document.getElementById('svtuindorp-id-token').value = response.credential;
+        document.getElementById('svtuindorp-auth-nonce').value = actieveLoginNonce;
         formulier.submit();
+
+        // Geef een duidelijke melding als er geen antwoord terugkomt.
+        window.setTimeout(function() {
+            if (actieveLoginNonce) {
+                document.getElementById('beheer-login-fout').textContent =
+                    'De controle is uitgevoerd, maar het antwoord kwam niet terug. Probeer het nogmaals.';
+            }
+        }, 15000);
     }
 
     window.addEventListener('message', function(event) {
-        const authFrame = document.getElementById('svtuindorp-auth-frame');
-
-        // Alleen berichten accepteren van het iframe waarin onze eigen
-        // Apps Script-controle wordt geladen.
-        if (event.source !== authFrame.contentWindow) return;
         if (!event.data || event.data.type !== 'SVTUINDORP_AUTH') return;
+
+        // Het unieke kenmerk voorkomt dat een oud of vreemd bericht wordt geaccepteerd.
+        if (!actieveLoginNonce || event.data.nonce !== actieveLoginNonce) return;
+        actieveLoginNonce = '';
 
         const resultaat = event.data.resultaat || {};
         if (resultaat.toegestaan === true) {
