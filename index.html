@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>V7_Speeltuin Beheer & Statuskaart</title>
+    <title>V8_Speeltuin Beheer & Statuskaart</title>
 
     <!-- Leaflet CSS -->
     <link
@@ -348,6 +348,23 @@
             .beheer-kaart { padding: 18px; }
         }
 
+
+        /* Locatie- en fotoinwinning */
+        .inwinning-paneel { margin-top: 16px; padding-top: 14px; border-top: 1px solid #ddd; }
+        .inwinning-paneel label { display:block; font-size:13px; font-weight:bold; margin:12px 0 5px; }
+        .inwinning-paneel select, .inwinning-paneel textarea, .inwinning-paneel input[type=file] {
+            width:100%; box-sizing:border-box; padding:10px; border:1px solid #bbb;
+            border-radius:5px; font:14px Arial,sans-serif; background:#fff;
+        }
+        .inwinning-paneel button { border:0; border-radius:5px; padding:10px 12px; cursor:pointer; font-weight:bold; }
+        .inwinning-acties { display:flex; flex-wrap:wrap; gap:8px; margin-top:10px; }
+        .inwinning-info { font-size:13px; color:#444; line-height:1.45; }
+        #inwinning-coordinaten { font-size:13px; padding:9px; background:#f1f3f5; border-radius:5px; overflow-wrap:anywhere; }
+        #inwinning-melding { font-size:13px; min-height:18px; margin-top:9px; }
+        #inwinning-voortgang { font-size:12px; color:#555; margin-top:6px; }
+        .inwinning-primair { background:#1769aa; color:white; }
+        .inwinning-secundair { background:#e9ecef; color:#222; }
+
     </style>
 </head>
 <body>
@@ -374,11 +391,28 @@
         <h2 id="beheer-paneel-titel">Beheerdersomgeving</h2>
         <p id="beheer-status"></p>
         <p>Je bent ingelogd als beheerder van de SV Tuindorp-speelkaart.</p>
-        <p><strong>Locatie- en fotoinwinning</strong><br>
-        De beveiligde ingang staat klaar. In de volgende stap koppelen we hier het formulier waarmee je de toestellen één voor één opnieuw inmeet en fotografeert.</p>
+        <div class="inwinning-paneel">
+            <h3 style="margin:0 0 6px;font-size:16px;">Eenmalige locatie- en fotoinwinning</h3>
+            <p class="inwinning-info">Kies een speeltoestel, bepaal de GPS-locatie en voeg foto's toe. Na opslaan kun je direct met het volgende toestel verder. De bestaande kaartgegevens worden niet aangepast.</p>
+            <label for="inwinning-toestel">Speeltoestel</label>
+            <select id="inwinning-toestel"><option value="">Eerst de toestellen laden…</option></select>
+            <div class="inwinning-acties">
+                <button class="inwinning-primair" type="button" onclick="bepaalInwinningLocatie()">📍 Gebruik mijn huidige locatie</button>
+            </div>
+            <div id="inwinning-coordinaten">Nog geen locatie bepaald.</div>
+            <label for="inwinning-fotos">Foto's van dit speeltoestel (meerdere mogelijk)</label>
+            <input id="inwinning-fotos" type="file" accept="image/*" capture="environment" multiple>
+            <div id="inwinning-voortgang"></div>
+            <label for="inwinning-opmerking">Opmerking (optioneel)</label>
+            <textarea id="inwinning-opmerking" rows="2" placeholder="Bijvoorbeeld: toestel vanuit meerdere hoeken gefotografeerd."></textarea>
+            <div class="inwinning-acties">
+                <button id="inwinning-opslaan" class="inwinning-primair" type="button" onclick="slaInwinningOp()">Opslaan en volgend toestel</button>
+                <button class="inwinning-secundair" type="button" onclick="sluitBeheerVensters()">Terug naar kaart</button>
+            </div>
+            <div id="inwinning-melding" aria-live="polite"></div>
+        </div>
         <div class="beheer-knoppen">
             <button class="beheer-secundair" type="button" onclick="beheerUitloggen()">Uitloggen</button>
-            <button class="beheer-secundair" type="button" onclick="sluitBeheerVensters()">Sluiten</button>
         </div>
     </div>
 </div>
@@ -447,6 +481,9 @@ const kaartWachtwoord = 'tuindorp1954';
     const centerLat = 51.97491106;
     const centerLng = 5.669301921;
     const zoomLevel = 18;
+    let beschikbareToestellen = [];
+    let inwinningLocatie = null;
+    let inwinningNauwkeurigheid = null;
 
 
     // ==========================================
@@ -671,6 +708,15 @@ const kaartWachtwoord = 'tuindorp1954';
                 parseCsv(actiesCsvUrl)
             ]);
 
+            beschikbareToestellen = toestellen
+                .map(row => ({
+                    id: sleutel(findColumn(row, ['toestelid'])),
+                    naam: sleutel(findColumn(row, ['toestel', 'naam'])) ||
+                          sleutel(findColumn(row, ['toestelid']))
+                }))
+                .filter(t => t.id);
+            vulInwinningToestellen();
+
             // Groepeer alle inspectieacties per vaste ToestelID.
             const actiesPerToestel = new Map();
             acties.forEach(actie => {
@@ -836,6 +882,7 @@ if (sessionStorage.getItem('svtuindorpToegang') === 'ja') {
     const googleClientId = '653771607741-708hnt40s9vmte4fs0jag3lp3ekt3uk2.apps.googleusercontent.com';
     const beheerLoginEndpoint = 'https://script.google.com/macros/s/AKfycbyBEGsuzXfwDC_6lgrKV-c1JNu6gcZVwZMVWdTmuNdmVZkAaLAMa6BXexobBAS3CYsP/exec';
     let beheerderIngelogd = false;
+    let beheerderIdToken = '';
     let googleKnopGemaakt = false;
     let actieveLoginNonce = '';
 
@@ -901,15 +948,39 @@ if (sessionStorage.getItem('svtuindorpToegang') === 'ja') {
     }
 
     window.addEventListener('message', function(event) {
-        if (!event.data || event.data.type !== 'SVTUINDORP_AUTH') return;
+        if (!event.data || !['SVTUINDORP_AUTH', 'SVTUINDORP_INWINNING'].includes(event.data.type)) return;
 
         // Het unieke kenmerk voorkomt dat een oud of vreemd bericht wordt geaccepteerd.
         if (!actieveLoginNonce || event.data.nonce !== actieveLoginNonce) return;
         actieveLoginNonce = '';
 
+        if (event.data.type === 'SVTUINDORP_INWINNING') {
+            const melding = document.getElementById('inwinning-melding');
+            const knop = document.getElementById('inwinning-opslaan');
+            knop.disabled = false;
+            knop.textContent = 'Opslaan en volgend toestel';
+            if (event.data.resultaat && event.data.resultaat.opgeslagen) {
+                melding.style.color = '#176b35';
+                melding.textContent = 'Opgeslagen! ' + (event.data.resultaat.aantalFotos || 0) + ' foto(’s) toegevoegd.';
+                gaNaarVolgendToestel();
+                document.getElementById('inwinning-fotos').value = '';
+                document.getElementById('inwinning-opmerking').value = '';
+                document.getElementById('inwinning-voortgang').textContent = '';
+                inwinningLocatie = null;
+                inwinningNauwkeurigheid = null;
+                document.getElementById('inwinning-coordinaten').textContent = 'Nog geen locatie bepaald.';
+            } else {
+                melding.style.color = '#b02a37';
+                melding.textContent = (event.data.resultaat && event.data.resultaat.melding) || 'Opslaan is niet gelukt.';
+            }
+            return;
+        }
+
         const resultaat = event.data.resultaat || {};
         if (resultaat.toegestaan === true) {
             beheerderIngelogd = true;
+            // Bewaar het door Google afgegeven token alleen in het geheugen van deze pagina.
+            beheerderIdToken = document.getElementById('svtuindorp-id-token').value;
             document.getElementById('beheer-login-scherm').style.display = 'none';
             document.getElementById('beheer-status').textContent =
                 'Toegang verleend: ' + (resultaat.email || '') +
@@ -922,8 +993,160 @@ if (sessionStorage.getItem('svtuindorpToegang') === 'ja') {
         }
     });
 
+
+    function vulInwinningToestellen() {
+        const select = document.getElementById('inwinning-toestel');
+        if (!select) return;
+        const vorigeKeuze = select.value;
+        select.innerHTML = '<option value="">Kies een speeltoestel…</option>';
+        beschikbareToestellen.forEach(t => {
+            const option = document.createElement('option');
+            option.value = t.id;
+            option.textContent = t.naam;
+            select.appendChild(option);
+        });
+        if (beschikbareToestellen.some(t => t.id === vorigeKeuze)) select.value = vorigeKeuze;
+    }
+
+    function bepaalInwinningLocatie() {
+        const melding = document.getElementById('inwinning-melding');
+        if (!navigator.geolocation) {
+            melding.style.color = '#b02a37';
+            melding.textContent = 'Deze browser ondersteunt geen GPS-locatie.';
+            return;
+        }
+        melding.style.color = '#333';
+        melding.textContent = 'Locatie wordt bepaald…';
+        navigator.geolocation.getCurrentPosition(
+            positie => {
+                inwinningLocatie = {
+                    lat: positie.coords.latitude,
+                    lng: positie.coords.longitude
+                };
+                inwinningNauwkeurigheid = positie.coords.accuracy;
+                document.getElementById('inwinning-coordinaten').textContent =
+                    'Breedtegraad: ' + inwinningLocatie.lat.toFixed(7) +
+                    ' · Lengtegraad: ' + inwinningLocatie.lng.toFixed(7) +
+                    ' · Nauwkeurigheid: circa ' + Math.round(inwinningNauwkeurigheid) + ' meter';
+                melding.style.color = '#176b35';
+                melding.textContent = 'GPS-locatie bepaald. Controleer of de positie klopt.';
+            },
+            fout => {
+                melding.style.color = '#b02a37';
+                melding.textContent = fout.code === 1
+                    ? 'Geen toestemming voor locatie. Geef deze website toegang tot je locatie.'
+                    : 'Locatie kon niet worden bepaald. Probeer buiten of met GPS ingeschakeld opnieuw.';
+            },
+            { enableHighAccuracy: true, timeout: 20000, maximumAge: 0 }
+        );
+    }
+
+    async function comprimeerFoto(bestand) {
+        if (!bestand.type.startsWith('image/')) throw new Error('Selecteer alleen afbeeldingsbestanden.');
+        const dataUrl = await new Promise((resolve, reject) => {
+            const reader = new FileReader();
+            reader.onload = () => resolve(reader.result);
+            reader.onerror = () => reject(new Error('Een foto kon niet worden gelezen.'));
+            reader.readAsDataURL(bestand);
+        });
+        const afbeelding = await new Promise((resolve, reject) => {
+            const img = new Image();
+            img.onload = () => resolve(img);
+            img.onerror = () => reject(new Error('Een foto kon niet worden geopend.'));
+            img.src = dataUrl;
+        });
+        const max = 1600;
+        const schaal = Math.min(1, max / Math.max(afbeelding.width, afbeelding.height));
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.round(afbeelding.width * schaal);
+        canvas.height = Math.round(afbeelding.height * schaal);
+        canvas.getContext('2d').drawImage(afbeelding, 0, 0, canvas.width, canvas.height);
+        return canvas.toDataURL('image/jpeg', 0.76);
+    }
+
+    async function slaInwinningOp() {
+        const toestelId = document.getElementById('inwinning-toestel').value;
+        const melding = document.getElementById('inwinning-melding');
+        const knop = document.getElementById('inwinning-opslaan');
+        const bestanden = Array.from(document.getElementById('inwinning-fotos').files || []);
+        if (!toestelId) { melding.style.color = '#b02a37'; melding.textContent = 'Kies eerst een speeltoestel.'; return; }
+        if (!inwinningLocatie) { melding.style.color = '#b02a37'; melding.textContent = 'Bepaal eerst de GPS-locatie.'; return; }
+        if (bestanden.length > 8) { melding.style.color = '#b02a37'; melding.textContent = 'Kies maximaal acht afbeeldingen per toestel.'; return; }
+
+        knop.disabled = true;
+        knop.textContent = 'Foto’s voorbereiden…';
+        melding.style.color = '#333';
+        melding.textContent = 'Gegevens worden voorbereid…';
+        try {
+            const fotos = [];
+            for (let i = 0; i < bestanden.length; i++) {
+                document.getElementById('inwinning-voortgang').textContent =
+                    'Foto ' + (i + 1) + ' van ' + bestanden.length + ' comprimeren…';
+                fotos.push({
+                    naam: bestanden[i].name.replace(/\.[^.]+$/, '') + '.jpg',
+                    data: await comprimeerFoto(bestanden[i])
+                });
+            }
+            if (!beheerderIdToken) throw new Error('Je beheerderssessie is verlopen. Log opnieuw in.');
+            const payload = {
+                idToken: beheerderIdToken,
+                toestelId: toestelId,
+                latitude: inwinningLocatie.lat,
+                longitude: inwinningLocatie.lng,
+                accuracy: inwinningNauwkeurigheid,
+                opmerking: document.getElementById('inwinning-opmerking').value,
+                fotos: fotos
+            };
+            verstuurInwinning(payload);
+        } catch (err) {
+            knop.disabled = false;
+            knop.textContent = 'Opslaan en volgend toestel';
+            melding.style.color = '#b02a37';
+            melding.textContent = err.message || 'Voorbereiden is mislukt.';
+        }
+    }
+
+    function verstuurInwinning(payload) {
+        const nonceBytes = new Uint8Array(16);
+        window.crypto.getRandomValues(nonceBytes);
+        actieveLoginNonce = Array.from(nonceBytes).map(b => b.toString(16).padStart(2, '0')).join('');
+        payload.nonce = actieveLoginNonce;
+
+        const form = document.getElementById('svtuindorp-auth-form');
+        form.action = beheerLoginEndpoint;
+        form.method = 'post';
+        form.target = 'svtuindorpAuthFrame';
+        let veld = document.getElementById('svtuindorp-inwinning-payload');
+        if (!veld) {
+            veld = document.createElement('input');
+            veld.type = 'hidden';
+            veld.name = 'inwinningPayload';
+            veld.id = 'svtuindorp-inwinning-payload';
+            form.appendChild(veld);
+        }
+        veld.value = JSON.stringify(payload);
+        document.getElementById('svtuindorp-id-token').value = payload.idToken;
+        document.getElementById('svtuindorp-auth-nonce').value = payload.nonce;
+        document.getElementById('inwinning-opslaan').disabled = true;
+        document.getElementById('inwinning-opslaan').textContent = 'Opslaan…';
+        document.getElementById('inwinning-melding').textContent = 'Inwinning wordt veilig opgeslagen…';
+        form.submit();
+    }
+
+    function gaNaarVolgendToestel() {
+        const select = document.getElementById('inwinning-toestel');
+        const huidigeIndex = beschikbareToestellen.findIndex(t => t.id === select.value);
+        if (huidigeIndex >= 0 && huidigeIndex < beschikbareToestellen.length - 1) {
+            select.value = beschikbareToestellen[huidigeIndex + 1].id;
+        } else {
+            select.value = '';
+            document.getElementById('inwinning-melding').textContent += ' Alle toestellen in de lijst zijn doorlopen.';
+        }
+    }
+
     function beheerUitloggen() {
         beheerderIngelogd = false;
+        beheerderIdToken = '';
         if (window.google && google.accounts && google.accounts.id) {
             google.accounts.id.disableAutoSelect();
         }
