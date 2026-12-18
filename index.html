@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>V11_Speeltuin Beheer & Statuskaart</title>
+    <title>V12_Speeltuin Beheer & Statuskaart</title>
 
     <!-- Leaflet CSS -->
     <link
@@ -383,6 +383,10 @@
         #inwinning-voortgang { font-size:12px; color:#555; margin-top:6px; }
         .inwinning-primair { background:#1769aa; color:white; }
         .inwinning-secundair { background:#e9ecef; color:#222; }
+        .inwinning-bevestigen { background:#198754; color:white; }
+        .inwinning-paneel button:disabled { opacity:.55; cursor:not-allowed; }
+        #inwinning-foto-overzicht { font-size:12px; color:#444; margin-top:5px; line-height:1.4; }
+        #inwinning-gps-status { margin-top:8px; padding:9px; border-radius:5px; background:#f1f3f5; font-size:13px; line-height:1.45; }
 
     </style>
 </head>
@@ -431,11 +435,14 @@
             <label for="inwinning-toestel">Speeltoestel</label>
             <select id="inwinning-toestel"><option value="">Eerst de toestellen laden…</option></select>
             <div class="inwinning-acties">
-                <button class="inwinning-primair" type="button" onclick="bepaalInwinningLocatie()">📍 Gebruik mijn huidige locatie</button>
+                <button id="inwinning-gps-start" class="inwinning-primair" type="button" onclick="bepaalInwinningLocatie()">📍 GPS nauwkeurig bepalen</button>
+                <button id="inwinning-gps-bevestig" class="inwinning-bevestigen" type="button" onclick="bevestigInwinningLocatie()" disabled>✓ Locatie bevestigen</button>
             </div>
-            <div id="inwinning-coordinaten">Nog geen locatie bepaald.</div>
-            <label for="inwinning-fotos">Foto's van dit speeltoestel (meerdere mogelijk)</label>
-            <input id="inwinning-fotos" type="file" accept="image/*" capture="environment" multiple>
+            <div id="inwinning-gps-status" aria-live="polite">Start de GPS-meting. De app zoekt maximaal 45 seconden naar de nauwkeurigste meting. Je bevestigt de locatie altijd zelf.</div>
+            <div id="inwinning-coordinaten">Nog geen locatie bevestigd.</div>
+            <label for="inwinning-fotos">Foto's van dit speeltoestel (maximaal 4)</label>
+            <input id="inwinning-fotos" type="file" accept="image/*" multiple>
+            <div id="inwinning-foto-overzicht" aria-live="polite">Nog geen foto's geselecteerd.</div>
             <div id="inwinning-voortgang"></div>
             <label for="inwinning-opmerking">Opmerking (optioneel)</label>
             <textarea id="inwinning-opmerking" rows="2" placeholder="Bijvoorbeeld: toestel vanuit meerdere hoeken gefotografeerd."></textarea>
@@ -518,8 +525,11 @@ const kaartWachtwoord = 'tuindorp1954';
     const centerLng = 5.669301921;
     const zoomLevel = 18;
     let beschikbareToestellen = [];
-    let inwinningLocatie = null;
+    let inwinningLocatie = null; // Alleen gevuld na handmatige bevestiging.
     let inwinningNauwkeurigheid = null;
+    let inwinningBesteMeting = null;
+    let inwinningGpsWatchId = null;
+    let inwinningGpsTimer = null;
     let beheerderIdToken = '';
 
 
@@ -1004,6 +1014,7 @@ if (sessionStorage.getItem('svtuindorpToegang') === 'ja') {
     }
 
     function sluitLocatieBijwerken() {
+        stopInwinningGps();
         document.getElementById('locatie-inwinning-scherm').style.display = 'none';
         if (beheerderIngelogd) {
             document.getElementById('beheer-paneel-scherm').style.display = 'flex';
@@ -1072,11 +1083,17 @@ if (sessionStorage.getItem('svtuindorpToegang') === 'ja') {
                 melding.textContent = 'Opgeslagen! ' + (event.data.resultaat.aantalFotos || 0) + ' foto(’s) toegevoegd.';
                 gaNaarVolgendToestel();
                 document.getElementById('inwinning-fotos').value = '';
+                document.getElementById('inwinning-foto-overzicht').textContent = 'Nog geen foto\'s geselecteerd.';
                 document.getElementById('inwinning-opmerking').value = '';
                 document.getElementById('inwinning-voortgang').textContent = '';
+                stopInwinningGps();
                 inwinningLocatie = null;
                 inwinningNauwkeurigheid = null;
-                document.getElementById('inwinning-coordinaten').textContent = 'Nog geen locatie bepaald.';
+                inwinningBesteMeting = null;
+                document.getElementById('inwinning-gps-bevestig').disabled = true;
+                document.getElementById('inwinning-gps-status').style.background = '#f1f3f5';
+                document.getElementById('inwinning-gps-status').textContent = 'Start de GPS-meting. De app zoekt maximaal 45 seconden naar de nauwkeurigste meting. Je bevestigt de locatie altijd zelf.';
+                document.getElementById('inwinning-coordinaten').textContent = 'Nog geen locatie bevestigd.';
             } else {
                 melding.style.color = '#b02a37';
                 melding.textContent = (event.data.resultaat && event.data.resultaat.melding) || 'Opslaan is niet gelukt.';
@@ -1117,34 +1134,142 @@ if (sessionStorage.getItem('svtuindorpToegang') === 'ja') {
         if (beschikbareToestellen.some(t => t.id === vorigeKeuze)) select.value = vorigeKeuze;
     }
 
+    function stopInwinningGps() {
+        if (inwinningGpsWatchId !== null) {
+            navigator.geolocation.clearWatch(inwinningGpsWatchId);
+            inwinningGpsWatchId = null;
+        }
+        if (inwinningGpsTimer !== null) {
+            window.clearTimeout(inwinningGpsTimer);
+            inwinningGpsTimer = null;
+        }
+        const startKnop = document.getElementById('inwinning-gps-start');
+        if (startKnop) {
+            startKnop.disabled = false;
+            startKnop.textContent = '↻ GPS opnieuw meten';
+        }
+    }
+
     function bepaalInwinningLocatie() {
         const melding = document.getElementById('inwinning-melding');
+        const gpsStatus = document.getElementById('inwinning-gps-status');
+        const bevestigKnop = document.getElementById('inwinning-gps-bevestig');
+
         if (!navigator.geolocation) {
             melding.style.color = '#b02a37';
             melding.textContent = 'Deze browser ondersteunt geen GPS-locatie.';
             return;
         }
+
+        stopInwinningGps();
+        inwinningLocatie = null;
+        inwinningNauwkeurigheid = null;
+        inwinningBesteMeting = null;
+        bevestigKnop.disabled = true;
+        document.getElementById('inwinning-coordinaten').textContent =
+            'Nog geen locatie bevestigd.';
         melding.style.color = '#333';
-        melding.textContent = 'Locatie wordt bepaald…';
-        navigator.geolocation.getCurrentPosition(
+        melding.textContent = '';
+        gpsStatus.style.background = '#fff8e1';
+        gpsStatus.textContent =
+            'GPS zoekt naar een nauwkeurige positie… Je kunt straks zelf bevestigen.';
+
+        const startKnop = document.getElementById('inwinning-gps-start');
+        startKnop.disabled = true;
+        startKnop.textContent = 'GPS zoekt…';
+
+        inwinningGpsWatchId = navigator.geolocation.watchPosition(
             positie => {
-                inwinningLocatie = { lat: positie.coords.latitude, lng: positie.coords.longitude };
-                inwinningNauwkeurigheid = positie.coords.accuracy;
+                const meting = {
+                    lat: positie.coords.latitude,
+                    lng: positie.coords.longitude,
+                    accuracy: positie.coords.accuracy
+                };
+
+                if (!inwinningBesteMeting || meting.accuracy < inwinningBesteMeting.accuracy) {
+                    inwinningBesteMeting = meting;
+                }
+
+                const beste = inwinningBesteMeting;
                 document.getElementById('inwinning-coordinaten').textContent =
-                    'Breedtegraad: ' + inwinningLocatie.lat.toFixed(7) +
-                    ' · Lengtegraad: ' + inwinningLocatie.lng.toFixed(7) +
-                    ' · Nauwkeurigheid: circa ' + Math.round(inwinningNauwkeurigheid) + ' meter';
-                melding.style.color = '#176b35';
-                melding.textContent = 'GPS-locatie bepaald. Controleer of de positie klopt.';
+                    'Beste GPS-meting tot nu toe: ' +
+                    beste.lat.toFixed(7) + ', ' + beste.lng.toFixed(7) +
+                    ' · nauwkeurigheid ongeveer ±' + Math.round(beste.accuracy) + ' meter.';
+
+                bevestigKnop.disabled = false;
+                if (beste.accuracy <= 5) {
+                    gpsStatus.style.background = '#eaf7ee';
+                    gpsStatus.textContent =
+                        '✓ Goede GPS-fix (±' + Math.round(beste.accuracy) +
+                        ' meter). Controleer de positie en druk zelf op “Locatie bevestigen”.';
+                } else {
+                    gpsStatus.style.background = '#fff8e1';
+                    gpsStatus.textContent =
+                        'GPS is nog aan het zoeken. Beste nauwkeurigheid: ±' +
+                        Math.round(beste.accuracy) +
+                        ' meter. Streefwaarde is 5 meter of beter. Je kunt zelf bevestigen of nog even wachten.';
+                }
             },
             fout => {
-                melding.style.color = '#b02a37';
-                melding.textContent = fout.code === 1
-                    ? 'Geen toestemming voor locatie. Geef deze website toegang tot je locatie.'
-                    : 'Locatie kon niet worden bepaald. Probeer buiten of met GPS ingeschakeld opnieuw.';
+                if (fout.code === 1) {
+                    stopInwinningGps();
+                    gpsStatus.style.background = '#fff0f0';
+                    gpsStatus.textContent =
+                        'Geen toestemming voor locatie. Geef deze website toegang tot je locatie en start opnieuw.';
+                } else {
+                    gpsStatus.style.background = '#fff8e1';
+                    gpsStatus.textContent =
+                        'GPS heeft nog geen nieuwe meting geleverd. Controleer of locatievoorzieningen aanstaan en wacht nog even.';
+                }
             },
-            { enableHighAccuracy: true, timeout: 20000, maximumAge: 0 }
+            { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 }
         );
+
+        inwinningGpsTimer = window.setTimeout(() => {
+            stopInwinningGps();
+            if (inwinningBesteMeting) {
+                gpsStatus.style.background = inwinningBesteMeting.accuracy <= 5 ? '#eaf7ee' : '#fff8e1';
+                gpsStatus.textContent =
+                    'GPS-meting afgerond. Beste nauwkeurigheid: ±' +
+                    Math.round(inwinningBesteMeting.accuracy) +
+                    ' meter. Controleer de positie en bevestig zelf, of meet opnieuw.';
+            } else {
+                gpsStatus.style.background = '#fff0f0';
+                gpsStatus.textContent =
+                    'Er is binnen 45 seconden geen GPS-meting ontvangen. Probeer het buiten of start opnieuw.';
+            }
+        }, 45000);
+    }
+
+    function bevestigInwinningLocatie() {
+        if (!inwinningBesteMeting) {
+            document.getElementById('inwinning-melding').style.color = '#b02a37';
+            document.getElementById('inwinning-melding').textContent =
+                'Er is nog geen GPS-meting beschikbaar.';
+            return;
+        }
+
+        inwinningLocatie = {
+            lat: inwinningBesteMeting.lat,
+            lng: inwinningBesteMeting.lng
+        };
+        inwinningNauwkeurigheid = inwinningBesteMeting.accuracy;
+        stopInwinningGps();
+
+        document.getElementById('inwinning-coordinaten').textContent =
+            '✓ Bevestigde locatie: ' + inwinningLocatie.lat.toFixed(7) +
+            ', ' + inwinningLocatie.lng.toFixed(7) +
+            ' · nauwkeurigheid ongeveer ±' + Math.round(inwinningNauwkeurigheid) + ' meter.';
+        const gpsStatus = document.getElementById('inwinning-gps-status');
+        gpsStatus.style.background = '#eaf7ee';
+        gpsStatus.textContent =
+            'Locatie door jou bevestigd. De app slaat deze positie pas op wanneer je op “Opslaan” drukt.';
+        document.getElementById('inwinning-gps-bevestig').disabled = true;
+        document.getElementById('inwinning-melding').style.color = '#176b35';
+        document.getElementById('inwinning-melding').textContent =
+            inwinningNauwkeurigheid <= 5
+                ? 'Nauwkeurige locatie bevestigd.'
+                : 'Locatie bevestigd. Let op: de GPS-nauwkeurigheid is lager dan de streefwaarde van 5 meter.';
     }
 
     async function comprimeerFoto(bestand) {
@@ -1177,7 +1302,7 @@ if (sessionStorage.getItem('svtuindorpToegang') === 'ja') {
         const bestanden = Array.from(document.getElementById('inwinning-fotos').files || []);
         if (!toestelId) { melding.style.color = '#b02a37'; melding.textContent = 'Kies eerst een speeltoestel.'; return; }
         if (!inwinningLocatie) { melding.style.color = '#b02a37'; melding.textContent = 'Bepaal eerst de GPS-locatie.'; return; }
-        if (bestanden.length > 8) { melding.style.color = '#b02a37'; melding.textContent = 'Kies maximaal acht afbeeldingen per toestel.'; return; }
+        if (bestanden.length > 4) { melding.style.color = '#b02a37'; melding.textContent = 'Kies maximaal vier foto\'s per toestel.'; return; }
 
         knop.disabled = true;
         knop.textContent = 'Foto’s voorbereiden…';
@@ -1258,6 +1383,22 @@ if (sessionStorage.getItem('svtuindorpToegang') === 'ja') {
         sluitBeheerVensters();
         document.getElementById('beheer-login-fout').textContent = '';
     }
+
+    document.getElementById('inwinning-fotos').addEventListener('change', function() {
+        const bestanden = Array.from(this.files || []);
+        const overzicht = document.getElementById('inwinning-foto-overzicht');
+        if (bestanden.length > 4) {
+            this.value = '';
+            overzicht.style.color = '#b02a37';
+            overzicht.textContent = 'Je kunt maximaal 4 foto\'s tegelijk selecteren. Selecteer opnieuw maximaal 4 foto\'s.';
+            return;
+        }
+        overzicht.style.color = '#444';
+        overzicht.textContent = bestanden.length
+            ? bestanden.length + ' van maximaal 4 foto\'s geselecteerd: ' +
+              bestanden.map(bestand => bestand.name).join(' · ')
+            : 'Nog geen foto\'s geselecteerd.';
+    });
 
     window.addEventListener('load', initialiseerGoogleLogin);
 
