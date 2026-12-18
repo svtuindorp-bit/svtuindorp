@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>V13_Speeltuin Beheer & Statuskaart</title>
+    <title>V14_Speeltuin Beheer & Statuskaart</title>
 
     <!-- Leaflet CSS -->
     <link
@@ -529,7 +529,7 @@ const kaartWachtwoord = 'tuindorp1954';
     const centerLng = 5.669301921;
     const zoomLevel = 18;
     let beschikbareToestellen = [];
-    let inwinningLocatie = null; // Alleen gevuld na handmatige bevestiging.
+    let inwinningLocatie = null; // Bestaande kaartlocatie, GPS-positie of handmatig gecorrigeerde pin.
     let inwinningNauwkeurigheid = null;
     let inwinningBesteMeting = null;
     let inwinningGpsWatchId = null;
@@ -810,7 +810,11 @@ const kaartWachtwoord = 'tuindorp1954';
                 .map(row => ({
                     id: sleutel(findColumn(row, ['toestelid'])),
                     naam: sleutel(findColumn(row, ['toestel', 'naam'])) ||
-                          sleutel(findColumn(row, ['toestelid']))
+                          sleutel(findColumn(row, ['toestelid'])),
+                    // Bestaande kaartpositie uit Overzicht; wordt de startpositie
+                    // voor de pin in de locatie-inwinning.
+                    lat: parseFloat(String(findColumn(row, ['lat']) || '').replace(',', '.')),
+                    lng: parseFloat(String(findColumn(row, ['lng']) || '').replace(',', '.'))
                 }))
                 .filter(t => t.id);
             vulInwinningToestellen();
@@ -1107,7 +1111,7 @@ if (sessionStorage.getItem('svtuindorpToegang') === 'ja') {
                 inwinningPinHandmatigVerplaatst = false;
                 document.getElementById('inwinning-gps-status').style.background = '#f1f3f5';
                 if (inwinningMarker && inwinningKaart) { inwinningKaart.removeLayer(inwinningMarker); inwinningMarker = null; }
-                document.getElementById('inwinning-gps-status').textContent = 'Start de GPS-meting. Daarna kun je de pin op de luchtfoto verslepen.';
+                document.getElementById('inwinning-gps-status').textContent = 'Kies een toestel: de bestaande kaartlocatie wordt automatisch als startpunt geladen. GPS meten is optioneel.';
                 document.getElementById('inwinning-coordinaten').textContent = 'Nog geen locatie bepaald.';
             } else {
                 melding.style.color = '#b02a37';
@@ -1331,7 +1335,7 @@ if (sessionStorage.getItem('svtuindorpToegang') === 'ja') {
         const knop = document.getElementById('inwinning-opslaan');
         const bestanden = Array.from(document.getElementById('inwinning-fotos').files || []);
         if (!toestelId) { melding.style.color = '#b02a37'; melding.textContent = 'Kies eerst een speeltoestel.'; return; }
-        if (!inwinningLocatie) { melding.style.color = '#b02a37'; melding.textContent = 'Bepaal eerst de GPS-locatie.'; return; }
+        if (!inwinningLocatie) { melding.style.color = '#b02a37'; melding.textContent = 'Er is nog geen locatie beschikbaar. Kies een toestel met bestaande kaartlocatie of start de GPS-meting.'; return; }
         if (bestanden.length > 4) { melding.style.color = '#b02a37'; melding.textContent = 'Kies maximaal vier foto\'s per toestel.'; return; }
 
         knop.disabled = true;
@@ -1425,7 +1429,24 @@ if (sessionStorage.getItem('svtuindorpToegang') === 'ja') {
         stopInwinningGps();
         if (inwinningMarker && inwinningKaart) { inwinningKaart.removeLayer(inwinningMarker); inwinningMarker = null; }
         document.getElementById('inwinning-coordinaten').textContent = 'Nog geen locatie bepaald.';
-        document.getElementById('inwinning-gps-status').textContent = 'Start de GPS-meting voor dit toestel.';
+        document.getElementById('inwinning-gps-status').style.background = '#f1f3f5';
+
+        // Gebruik de bestaande coördinaten uit Overzicht als startpunt.
+        // GPS blijft optioneel en kan daarna nog als nieuwe positie worden gebruikt.
+        const gekozen = beschikbareToestellen.find(t => t.id === this.value);
+        if (gekozen && Number.isFinite(gekozen.lat) && Number.isFinite(gekozen.lng) &&
+            Math.abs(gekozen.lat) <= 90 && Math.abs(gekozen.lng) <= 180) {
+            inwinningLocatie = { lat: gekozen.lat, lng: gekozen.lng };
+            plaatsInwinningPin(gekozen.lat, gekozen.lng, 20);
+            toonInwinningCoordinaten();
+            document.getElementById('inwinning-gps-status').style.background = '#eaf7ee';
+            document.getElementById('inwinning-gps-status').textContent =
+                'Bestaande kaartlocatie geladen. Controleer de pin en versleep deze zo nodig. GPS meten is optioneel.';
+        } else {
+            document.getElementById('inwinning-gps-status').textContent =
+                'Voor dit toestel is nog geen geldige kaartlocatie beschikbaar. Start de GPS-meting om een positie te bepalen.';
+            if (inwinningKaart) inwinningKaart.setView([centerLat, centerLng], 19);
+        }
     });
 
     document.getElementById('inwinning-fotos').addEventListener('change', function() {
