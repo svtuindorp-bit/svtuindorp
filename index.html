@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>V18_Speeltuin Beheer & Statuskaart</title>
+    <title>V19_Speeltuin Beheer & Statuskaart</title>
 
     <!-- Leaflet CSS -->
     <link
@@ -768,7 +768,7 @@ const kaartWachtwoord = 'tuindorp1954';
 
     function lijstFotos(...bronnen) {
         return [...new Set(bronnen.flatMap(bron =>
-            String(bron || '').split(/[;\\n,]+/).map(veiligeUrl).filter(Boolean)
+            String(bron || '').split(/[;,\r\n]+/).map(veiligeUrl).filter(Boolean)
         ))];
     }
 
