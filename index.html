@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>V14_Speeltuin Beheer & Statuskaart</title>
+    <title>V15_Speeltuin Beheer & Statuskaart</title>
 
     <!-- Leaflet CSS -->
     <link
@@ -33,6 +33,27 @@
             font-weight: bold;
             margin-bottom: 4px;
             color: #222;
+        }
+
+        .popup-fotos-identificatie {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 6px;
+            margin: 7px 0 9px;
+        }
+        .popup-fotos-identificatie a {
+            display: block;
+            width: 68px;
+            height: 54px;
+            border: 1px solid #bbb;
+            border-radius: 5px;
+            overflow: hidden;
+            background: #eee;
+        }
+        .popup-fotos-identificatie img {
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
         }
 
         .popup-meta {
@@ -608,6 +629,9 @@ const kaartWachtwoord = 'tuindorp1954';
         layers: [luchtfoto]
     });
 
+    // Centrale markerlaag: bij verversen eerst oude markers verwijderen.
+    const markersLaag = L.layerGroup().addTo(map);
+
     // Kaartlagen-menu rechtsboven toevoegen
     const basisKaarten = {
         "🛰️ Luchtfoto": luchtfoto,
@@ -636,7 +660,9 @@ const kaartWachtwoord = 'tuindorp1954';
     // ==========================================
 
     function parseCsv(url) {
-        return fetch(url).then(response => {
+        const scheiding = url.includes('?') ? '&' : '?';
+        const verseUrl = url + scheiding + '_kaartverversing=' + Date.now();
+        return fetch(verseUrl, { cache: 'no-store' }).then(response => {
             if (!response.ok) throw new Error('CSV kon niet worden opgehaald: ' + url);
             return response.text();
         }).then(csvText => new Promise((resolve, reject) => {
@@ -707,6 +733,18 @@ const kaartWachtwoord = 'tuindorp1954';
         return html;
     }
 
+    function maakIdentificatieFotosHtml(fotos) {
+        const urls = fotos.split(';').map(veiligeUrl).filter(Boolean);
+        if (!urls.length) return '';
+        let html = '<div class="popup-fotos-identificatie" aria-label="Foto’s van dit speeltoestel">';
+        urls.slice(0, 4).forEach((url, index) => {
+            const afbeeldingUrl = fotoWeergaveUrl(url);
+            html += `<a href="${escapeHTML(url)}" target="_blank" rel="noopener noreferrer" aria-label="Open identificatiefoto ${index + 1}" onclick="event.stopPropagation()"><img src="${escapeHTML(afbeeldingUrl)}" alt="Identificatiefoto ${index + 1}" loading="lazy" onerror="this.parentElement.style.display='none'"></a>`;
+        });
+        html += '</div>';
+        return html;
+    }
+
     function maakActieHtml(actie, invouwbaar = false) {
         const status = sleutel(actie.Status);
         const statusLower = status.toLowerCase();
@@ -720,7 +758,7 @@ const kaartWachtwoord = 'tuindorp1954';
         let inhoud = '';
         if (actie.Urgentie) inhoud += `<small>Urgentie: ${escapeHTML(actie.Urgentie)}</small>`;
         if (actie.Constatering) inhoud += `<p><strong>Constatering:</strong> ${escapeHTML(actie.Constatering)}</p>`;
-        if (actie.Opmerking) inhoud += `<p><strong>Opmerking inspectie:</strong> ${escapeHTML(actie.Opmerking)}</p>`;
+        if (actie.Opmerking) inhoud += `<p><strong>${sleutel(actie.Categorie).toLowerCase() === 'onderhoud' ? 'Melder / opmerking' : 'Opmerking inspectie'}:</strong> ${escapeHTML(actie.Opmerking)}</p>`;
         if (actie.Advies) inhoud += `<p><strong>Advies:</strong> ${escapeHTML(actie.Advies)}</p>`;
         if (actie.UitgevoerdeWerkzaamheden) inhoud += `<p><strong>Uitgevoerd werk:</strong> ${escapeHTML(actie.UitgevoerdeWerkzaamheden)}</p>`;
         if (actie.ControleOpmerking) inhoud += `<p><strong>Opmerking controle:</strong> ${escapeHTML(actie.ControleOpmerking)}</p>`;
@@ -830,6 +868,7 @@ const kaartWachtwoord = 'tuindorp1954';
             });
 
             verbergFoutmelding();
+            markersLaag.clearLayers();
 
             toestellen.forEach(row => {
                 const lat = parseCoordinate(findColumn(row, ['lat', 'latitude']));
@@ -851,16 +890,17 @@ const kaartWachtwoord = 'tuindorp1954';
                 const inspectieFotoRaw = sleutel(findColumn(row, ['inspectie_foto']));
 
                 const toestelActies = toestelId ? (actiesPerToestel.get(toestelId) || []) : [];
-                const openActies = toestelActies.filter(a => {
-                    const s = sleutel(a.Status).toLowerCase();
-                    return s === 'open' || s === 'gedaan';
-                });
-                const afgerondeActies = toestelActies.filter(a =>
-                    sleutel(a.Status).toLowerCase() === 'gecontroleerd'
-                );
+                const isOnderhoud = a => sleutel(a.Categorie).toLowerCase() === 'onderhoud';
+                const isActief = a => ['open', 'gedaan'].includes(sleutel(a.Status).toLowerCase());
+                const onderhoudActies = toestelActies.filter(isOnderhoud);
+                const openOnderhoudActies = onderhoudActies.filter(isActief);
+                const afgerondOnderhoudActies = onderhoudActies.filter(a => sleutel(a.Status).toLowerCase() === 'gecontroleerd');
+                const inspectieActies = toestelActies.filter(a => !isOnderhoud(a));
+                const openActies = inspectieActies.filter(isActief);
+                const afgerondeActies = inspectieActies.filter(a => sleutel(a.Status).toLowerCase() === 'gecontroleerd');
 
-                const heeftVrijwilligerActie = vrijwilligerActiesRaw !== '' &&
-                    vrijwilligerActiesRaw.toLowerCase() !== 'geen openstaande punten';
+                const heeftVrijwilligerActie = openOnderhoudActies.length > 0 || (vrijwilligerActiesRaw !== '' &&
+                    vrijwilligerActiesRaw.toLowerCase() !== 'geen openstaande punten');
                 const heeftOpenActies = openActies.length > 0;
                 const inspectieActiesRaw = sleutel(findColumn(row, ['inspectie_acties']));
                 const heeftInspectieActie = inspectieActiesRaw !== '' &&
@@ -868,7 +908,7 @@ const kaartWachtwoord = 'tuindorp1954';
 
                 // Jaarinspectie krijgt voorrang als beide soorten acties bestaan.
                 const heeftJaarinspectieActie = heeftInspectieActie || openActies.length > 0 ||
-                    status.toLowerCase() === 'actie vereist';
+                    (status.toLowerCase() === 'actie vereist' && openOnderhoudActies.length === 0);
 
                 let kleur = '#6c757d';
                 let symbool = '•';
@@ -883,34 +923,41 @@ const kaartWachtwoord = 'tuindorp1954';
                     symbool = '👍';
                 }
 
+                // Foto's uit locatie-inwinning (Overzicht.laatste_foto) staan
+                // direct bovenaan, klein maar herkenbaar voor identificatie.
                 let popupHtml = `
                     <div class="popup-titel">${toestel}</div>
+                    ${maakIdentificatieFotosHtml(laatsteFoto)}
                     <span class="popup-meta">Laatste vrijwilligerscheck: ${laatsteCheck}</span>
                 `;
 
-                if (heeftVrijwilligerActie) {
-                    popupHtml += `
-                        <div class="sectie-blok blok-vrijwilliger-open">
-                            <strong>🔧 Vrijwilligers — openstaande melding:</strong>
-                            ${formatActieLijst(vrijwilligerActiesRaw)}
-                        </div>`;
+                if (openOnderhoudActies.length || afgerondOnderhoudActies.length) {
+                    popupHtml += '<div class="sectie-blok blok-vrijwilliger-open"><strong>🔧 Gewoon onderhoud</strong>';
+                    if (openOnderhoudActies.length) {
+                        popupHtml += '<p><strong>Openstaande onderhoudsmeldingen</strong></p>';
+                        openOnderhoudActies.forEach(actie => { popupHtml += maakActieHtml(actie, true); });
+                    }
+                    if (afgerondOnderhoudActies.length) {
+                        popupHtml += '<p><strong>Afgeronde onderhoudsmeldingen</strong></p>';
+                        afgerondOnderhoudActies.forEach(actie => { popupHtml += maakActieHtml(actie); });
+                    }
+                    popupHtml += '</div>';
+                } else if (heeftVrijwilligerActie) {
+                    popupHtml += `<div class="sectie-blok blok-vrijwilliger-open"><strong>🔧 Vrijwilligers — openstaande melding:</strong>${formatActieLijst(vrijwilligerActiesRaw)}</div>`;
                 } else {
-                    popupHtml += `
-                        <div class="sectie-blok blok-ok">
-                            <strong>🔧 Vrijwilligers:</strong> Geen openstaande meldingen
-                        </div>`;
+                    popupHtml += '<div class="sectie-blok blok-ok"><strong>🔧 Gewoon onderhoud:</strong> Geen openstaande meldingen</div>';
                 }
 
-                popupHtml += '<div class="sectie-blok blok-inspectie-open"><strong>📋 Inspectie en opvolging</strong>';
+                popupHtml += '<div class="sectie-blok blok-inspectie-open"><strong>📋 Jaarlijkse inspectie</strong>';
                 if (heeftOpenActies) {
-                    popupHtml += '<p><strong>Openstaande acties</strong></p>';
+                    popupHtml += '<p><strong>Openstaande inspectieacties</strong></p>';
                     openActies.forEach(actie => { popupHtml += maakActieHtml(actie, true); });
                 } else {
                     popupHtml += '<p>Geen openstaande inspectieacties.</p>';
                 }
 
                 if (afgerondeActies.length) {
-                    popupHtml += '<p><strong>Afgeronde acties</strong></p>';
+                    popupHtml += '<p><strong>Afgeronde inspectieacties</strong></p>';
                     afgerondeActies.forEach(actie => { popupHtml += maakActieHtml(actie); });
                 }
                 popupHtml += '</div>';
@@ -955,7 +1002,7 @@ const kaartWachtwoord = 'tuindorp1954';
                 });
 
                 L.marker([lat, lng], { icon: statusIcon })
-                    .addTo(map)
+                    .addTo(markersLaag)
                     .bindPopup(popupHtml);
             });
         } catch (err) {
@@ -1097,7 +1144,22 @@ if (sessionStorage.getItem('svtuindorpToegang') === 'ja') {
             knop.textContent = 'Locatie opslaan en volgend toestel';
             if (event.data.resultaat && event.data.resultaat.opgeslagen) {
                 melding.style.color = '#176b35';
-                melding.textContent = 'Locatie direct bijgewerkt in Overzicht. ' + (event.data.resultaat.aantalFotos || 0) + ' foto(’s) toegevoegd. De openbare kaart kan na verversen de nieuwe positie tonen.';
+                melding.textContent = 'Locatie opgeslagen. De kaartgegevens worden opnieuw opgehaald…';
+                const opgeslagenToestelId = document.getElementById('inwinning-toestel').value;
+                const bijgewerkteLat = Number(event.data.resultaat.latitude);
+                const bijgewerkteLng = Number(event.data.resultaat.longitude);
+                const toestelData = beschikbareToestellen.find(t => t.id === opgeslagenToestelId);
+                if (toestelData && Number.isFinite(bijgewerkteLat) && Number.isFinite(bijgewerkteLng)) {
+                    toestelData.lat = bijgewerkteLat;
+                    toestelData.lng = bijgewerkteLng;
+                }
+                laadGegevens().then(() => {
+                    melding.style.color = '#176b35';
+                    melding.textContent = 'Locatie opgeslagen en kaart opnieuw ingelezen. ' + (event.data.resultaat.aantalFotos || 0) + ' foto(’s) toegevoegd. Als Google de gepubliceerde CSV nog niet heeft ververst, kan het enkele ogenblikken duren.';
+                }).catch(() => {
+                    melding.style.color = '#8a5a00';
+                    melding.textContent = 'Locatie is opgeslagen. De kaart kon nog niet opnieuw worden ingelezen; vernieuw de pagina straks handmatig.';
+                });
                 gaNaarVolgendToestel();
                 document.getElementById('inwinning-fotos').value = '';
                 document.getElementById('inwinning-foto-overzicht').textContent = 'Nog geen foto\'s geselecteerd.';
