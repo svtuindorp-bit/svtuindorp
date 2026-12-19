@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>V19_Speeltuin Beheer & Statuskaart</title>
+    <title>V20_Speeltuin Beheer & Statuskaart</title>
 
     <!-- Leaflet CSS -->
     <link
@@ -768,7 +768,7 @@ const kaartWachtwoord = 'tuindorp1954';
 
     function lijstFotos(...bronnen) {
         return [...new Set(bronnen.flatMap(bron =>
-            String(bron || '').split(/[;,\r\n]+/).map(veiligeUrl).filter(Boolean)
+            String(bron || '').split(/[;\\n,]+/).map(veiligeUrl).filter(Boolean)
         ))];
     }
 
@@ -1000,8 +1000,9 @@ const kaartWachtwoord = 'tuindorp1954';
                       status === 'OK (Routinecontrole)' || status === 'Opgelost') ? 'goed' : 'neutraal')));
                 const kleur = heeftActie ? '#f28c00' : (markerType === 'goed' ? '#28a745' : '#6c757d');
 
-                // Toon foto's bovenaan: locatie-inwinning, inspectie en bestaande actiefoto's.
-                const alleToestelFotos = lijstFotos(laatsteFoto, inspectieFotoRaw, ...toestelActies.map(a => a.Fotos));
+                // Toon bovenaan uitsluitend de standaardfoto's uit Overzicht.laatste_foto.
+                // Inspectiefoto's en actiefoto's blijven bij hun eigen onderdelen.
+                const alleToestelFotos = lijstFotos(laatsteFoto);
                 let popupHtml = `
                     <div class="popup-titel">${toestel}</div>
                     ${maakIdentificatieFotosHtml(alleToestelFotos)}
@@ -1553,8 +1554,9 @@ if (sessionStorage.getItem('svtuindorpToegang') === 'ja') {
         const gekozen = beschikbareToestellen.find(t => t.id === this.value);
         const actiesVanToestel = alleKaartActies.filter(a => sleutel(a.ToestelID) === this.value);
         const fotosVanActies = actiesVanToestel.flatMap(a => lijstFotos(a.Fotos));
+        // Toon hier uitsluitend de standaardfoto's uit Overzicht.laatste_foto.
         maakBestaandeFotosInwinningHtml(gekozen
-            ? lijstFotos(gekozen.laatsteFoto, gekozen.inspectieFoto, ...fotosVanActies)
+            ? lijstFotos(gekozen.laatsteFoto)
             : []);
         if (gekozen && Number.isFinite(gekozen.lat) && Number.isFinite(gekozen.lng) &&
             Math.abs(gekozen.lat) <= 90 && Math.abs(gekozen.lng) <= 180) {
