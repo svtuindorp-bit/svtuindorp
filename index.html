@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>V15_Speeltuin Beheer & Statuskaart</title>
+    <title>V16_Speeltuin Beheer & Statuskaart</title>
 
     <!-- Leaflet CSS -->
     <link
@@ -38,9 +38,22 @@
         .popup-fotos-identificatie {
             display: flex;
             flex-wrap: wrap;
-            gap: 6px;
-            margin: 7px 0 9px;
+            gap: 5px;
+            margin: 6px 0 8px;
         }
+        .popup-fotos-identificatie a { width: 62px; height: 48px; }
+        .actie-kaart { margin: 4px 0; padding: 5px 7px; border-radius: 4px; font-size: 12px; }
+        .actie-samenvatting { cursor: pointer; display: flex; align-items: baseline; gap: 6px; min-width: 0; }
+        .actie-samenvatting-tekst { font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; }
+        .actie-samenvatting-meta { font-size: 10px; color: #555; white-space: nowrap; }
+        .actie-inhoud { font-size: 12px; }
+        .actie-kaart details > summary { list-style: none; }
+        .actie-kaart details > summary::-webkit-details-marker { display:none; }
+        .actie-kaart details > summary:after { content: '＋'; font-weight: bold; margin-left: 4px; }
+        .actie-kaart details[open] > summary:after { content: '−'; }
+        .actie-kaart .btn-reageren { margin: 5px 0 0; padding: 5px 8px; font-size: 11px; }
+        .popup-sectie-kop { font-size: 12px; font-weight: bold; margin-bottom: 3px; }
+        .popup-regel-ok { background:#eaf7ee; border-left:3px solid #28a745; color:#176b35; padding:5px 7px; margin:4px 0; border-radius:3px; font-size:11px; }
         .popup-fotos-identificatie a {
             display: block;
             width: 68px;
@@ -409,6 +422,10 @@
         #inwinning-foto-overzicht { font-size:12px; color:#444; margin-top:5px; line-height:1.4; }
         #inwinning-gps-status { margin-top:8px; padding:9px; border-radius:5px; background:#f1f3f5; font-size:13px; line-height:1.45; }
         #inwinning-kaart { width:100%; height:320px; margin-top:10px; border:1px solid #bbb; border-radius:6px; z-index:1; background:#e9ecef; }
+        .inwinning-bestaande-fotos { margin:8px 0; padding:8px; background:#f6f7f8; border:1px solid #ddd; border-radius:5px; font-size:12px; }
+        .inwinning-bestaande-fotos .foto-rij { display:flex; flex-wrap:wrap; gap:7px; margin-top:6px; }
+        .inwinning-bestaande-fotos a { display:block; width:76px; height:60px; overflow:hidden; border-radius:4px; border:1px solid #bbb; }
+        .inwinning-bestaande-fotos img { width:100%; height:100%; object-fit:cover; }
         .inwinning-kaart-hulp { font-size:12px; color:#555; margin:5px 0 0; }
         .inwinning-pin-legenda { font-size:12px; color:#333; margin-top:5px; }
 
@@ -462,6 +479,9 @@
                 <button id="inwinning-gps-start" class="inwinning-primair" type="button" onclick="bepaalInwinningLocatie()">📍 GPS nauwkeurig bepalen</button>
             </div>
             <div id="inwinning-gps-status" aria-live="polite">Start de GPS-meting. Daarna kun je de pin op de luchtfoto verslepen.</div>
+            <div id="inwinning-bestaande-fotos" class="inwinning-bestaande-fotos" aria-live="polite">
+                Selecteer een toestel om bestaande foto's te bekijken.
+            </div>
             <div id="inwinning-kaart"></div>
             <div class="inwinning-kaart-hulp">Sleep de pin naar het midden van het speeltoestel. Zoom in voor een nauwkeurige plaatsing.</div>
             <div id="inwinning-coordinaten">Nog geen locatie bepaald.</div>
@@ -645,10 +665,10 @@ const kaartWachtwoord = 'tuindorp1954';
         const div = L.DomUtil.create('div', 'legenda');
         div.innerHTML = `
             <h4>Status Speeltoestellen</h4>
-            <div class="legenda-item"><span class="bolletje" style="background:#28a745;"></span> 👍 Alles in orde / opgelost</div>
-            <div class="legenda-item"><span class="bolletje" style="background:#dc3545;"></span> ❗ Actie vereist – Jaarinspectie</div>
-            <div class="legenda-item"><span class="bolletje" style="background:#fd7e14;"></span> ⚠️ Actie vereist – Vrijwilligersmelding</div>
-            <div class="legenda-item"><span class="bolletje" style="background:#6c757d;"></span> Nog niet gecontroleerd</div>
+            <div class="legenda-item"><span class="bolletje" style="background:#fd7e14;"></span> Actie vereist (oranje bolletje)</div>
+            <div class="legenda-item"><span>🔺<b style="color:#dc3545">!</b></span> Openstaande jaarinspectie</div>
+            <div class="legenda-item"><span style="font-weight:bold;color:#111;font-size:18px">!</span> Openstaande vrijwilligersmelding</div>
+            <div class="legenda-item"><span class="bolletje" style="background:#28a745;"></span> Geen openstaande acties</div>
         `;
         return div;
     };
@@ -716,10 +736,28 @@ const kaartWachtwoord = 'tuindorp1954';
     }
 
     function fotoWeergaveUrl(url) {
-        // Google Forms-bestanden zijn vaak Drive-deellinks; probeer daarvan
-        // een afbeeldings-URL te maken voor de kleine voorbeeldweergave.
-        const match = url.match(/drive\.google\.com\/(?:file\/d\/|open\?id=|uc\?.*?id=)([a-zA-Z0-9_-]+)/);
-        return match ? `https://drive.google.com/uc?export=view&id=${match[1]}` : url;
+        // Gebruik Drive-thumbnail-URL's voor betrouwbare kleine previews.
+        const match = url.match(/(?:drive\.google\.com\/(?:file\/d\/|open\?id=|uc\?.*?id=|thumbnail\?id=)|docs\.google\.com\/uc\?id=)([a-zA-Z0-9_-]+)/);
+        return match ? `https://drive.google.com/thumbnail?id=${match[1]}&sz=w600` : url;
+    }
+
+    function lijstFotos(...bronnen) {
+        return [...new Set(bronnen.flatMap(bron =>
+            String(bron || '').split(/[;\\n,]+/).map(veiligeUrl).filter(Boolean)
+        ))];
+    }
+
+    function maakBestaandeFotosInwinningHtml(fotos) {
+        const container = document.getElementById('inwinning-bestaande-fotos');
+        if (!container) return;
+        if (!fotos.length) {
+            container.innerHTML = '<strong>Bestaande foto’s</strong><div>Voor dit toestel zijn nog geen foto’s geregistreerd.</div>';
+            return;
+        }
+        container.innerHTML = '<strong>Bestaande foto’s van dit toestel</strong><div class="foto-rij">' +
+            fotos.slice(0, 12).map((url, i) =>
+                `<a href="${escapeHTML(url)}" target="_blank" rel="noopener noreferrer"><img src="${escapeHTML(fotoWeergaveUrl(url))}" alt="Bestaande foto ${i + 1}" loading="lazy" onerror="this.parentElement.style.display='none'"></a>`
+            ).join('') + '</div>';
     }
 
     function maakFotoHtml(fotos) {
@@ -734,7 +772,7 @@ const kaartWachtwoord = 'tuindorp1954';
     }
 
     function maakIdentificatieFotosHtml(fotos) {
-        const urls = fotos.split(';').map(veiligeUrl).filter(Boolean);
+        const urls = Array.isArray(fotos) ? fotos : lijstFotos(fotos);
         if (!urls.length) return '';
         let html = '<div class="popup-fotos-identificatie" aria-label="Foto’s van dit speeltoestel">';
         urls.slice(0, 4).forEach((url, index) => {
@@ -751,7 +789,8 @@ const kaartWachtwoord = 'tuindorp1954';
         const cssStatus = statusLower === 'gecontroleerd'
             ? 'actie-status-gecontroleerd'
             : (statusLower === 'gedaan' ? 'actie-status-gedaan' : 'actie-status-open');
-        const titel = actie.Toestel || actie.Categorie || 'Inspectieactie';
+        const titel = actie.Categorie || (actie.Toestel || 'Melding');
+        const datum = sleutel(actie.LaatsteUpdate) || sleutel(actie.InspectieDatum) || sleutel(actie.Tijdstempel) || 'datum onbekend';
         const fotos = String(actie.Fotos || '').split(';').map(veiligeUrl).filter(Boolean);
         const fotoHtml = maakFotoHtml(fotos);
 
@@ -774,14 +813,14 @@ const kaartWachtwoord = 'tuindorp1954';
                     <details>
                         <summary class="actie-samenvatting">
                             <span class="actie-samenvatting-tekst">${escapeHTML(titel)}</span>
-                            <span class="actie-samenvatting-meta">Actienummer: ${escapeHTML(actie.actie_id || '-')} · Status: ${escapeHTML(status || 'Open')}</span>
+                            <span class="actie-samenvatting-meta">${escapeHTML(datum)}</span>
                         </summary>
                         <div class="actie-inhoud">
                             ${inhoud || '<p>Geen aanvullende informatie.</p>'}
                             ${fotoHtml}
+                            ${reactieKnop}
                         </div>
                     </details>
-                    ${reactieKnop}
                 </div>`;
         }
 
@@ -852,7 +891,9 @@ const kaartWachtwoord = 'tuindorp1954';
                     // Bestaande kaartpositie uit Overzicht; wordt de startpositie
                     // voor de pin in de locatie-inwinning.
                     lat: parseFloat(String(findColumn(row, ['lat']) || '').replace(',', '.')),
-                    lng: parseFloat(String(findColumn(row, ['lng']) || '').replace(',', '.'))
+                    lng: parseFloat(String(findColumn(row, ['lng']) || '').replace(',', '.')),
+                    laatsteFoto: sleutel(findColumn(row, ['laatste_foto'])),
+                    inspectieFoto: sleutel(findColumn(row, ['inspectie_foto']))
                 }))
                 .filter(t => t.id);
             vulInwinningToestellen();
@@ -884,7 +925,6 @@ const kaartWachtwoord = 'tuindorp1954';
                 const toestelId = sleutel(findColumn(row, ['toestelid']));
                 const toestel = escapeHTML(toestelId || findColumn(row, ['toestel']) || 'Speeltoestel');
                 const status = sleutel(findColumn(row, ['huidige_status']));
-                const laatsteCheck = escapeHTML(findColumn(row, ['laatste_check']) || '-');
                 const vrijwilligerActiesRaw = sleutel(findColumn(row, ['openstaande_acties']));
                 const laatsteFoto = sleutel(findColumn(row, ['laatste_foto']));
                 const inspectieFotoRaw = sleutel(findColumn(row, ['inspectie_foto']));
@@ -905,88 +945,68 @@ const kaartWachtwoord = 'tuindorp1954';
                 const inspectieActiesRaw = sleutel(findColumn(row, ['inspectie_acties']));
                 const heeftInspectieActie = inspectieActiesRaw !== '' &&
                     inspectieActiesRaw.toLowerCase() !== 'geen openstaande inspectiepunten';
+                const heeftJaarinspectieActie = heeftInspectieActie || heeftOpenActies ||
+                    (status.toLowerCase() === 'actie vereist' && !heeftVrijwilligerActie);
 
-                // Jaarinspectie krijgt voorrang als beide soorten acties bestaan.
-                const heeftJaarinspectieActie = heeftInspectieActie || openActies.length > 0 ||
-                    (status.toLowerCase() === 'actie vereist' && openOnderhoudActies.length === 0);
+                // Laatste update = meest recente melding/actie, ongeacht de bron.
+                const datumWaarden = toestelActies
+                    .map(a => sleutel(a.LaatsteUpdate) || sleutel(a.Tijdstempel) || sleutel(a.InspectieDatum))
+                    .filter(Boolean);
+                const datumNaarTijd = waarde => {
+                    const tekst = String(waarde || '').trim();
+                    const nl = tekst.match(/^(\\d{1,2})[-/](\\d{1,2})[-/](\\d{4})(.*)$/);
+                    const datum = nl
+                        ? new Date(`${nl[3]}-${nl[2].padStart(2, '0')}-${nl[1].padStart(2, '0')}${nl[4]}`)
+                        : new Date(tekst);
+                    return Number.isNaN(datum.getTime()) ? 0 : datum.getTime();
+                };
+                const laatsteCheck = escapeHTML(
+                    datumWaarden.sort((x, y) => datumNaarTijd(y) - datumNaarTijd(x))[0] ||
+                    findColumn(row, ['laatste_check']) || '-'
+                );
 
-                let kleur = '#6c757d';
-                let symbool = '•';
-                if (heeftJaarinspectieActie) {
-                    kleur = '#dc3545';
-                    symbool = '❗';
-                } else if (heeftVrijwilligerActie) {
-                    kleur = '#fd7e14';
-                    symbool = '⚠️';
-                } else if (afgerondeActies.length > 0 || status === 'OK (Routinecontrole)' || status === 'Opgelost') {
-                    kleur = '#28a745';
-                    symbool = '👍';
-                }
+                // Iedere open actie krijgt een oranje bolletje. De vorm geeft het type aan.
+                const heeftActie = heeftJaarinspectieActie || heeftVrijwilligerActie;
+                let markerSymbool = '';
+                if (heeftJaarinspectieActie) markerSymbool += '<span class="marker-driehoek">▲<b>!</b></span>';
+                if (heeftVrijwilligerActie) markerSymbool += '<span class="marker-vrijwilliger">!</span>';
+                const kleur = heeftActie ? '#fd7e14' :
+                    ((afgerondeActies.length || afgerondOnderhoudActies.length ||
+                      status === 'OK (Routinecontrole)' || status === 'Opgelost') ? '#28a745' : '#6c757d');
 
-                // Foto's uit locatie-inwinning (Overzicht.laatste_foto) staan
-                // direct bovenaan, klein maar herkenbaar voor identificatie.
+                // Toon foto's bovenaan: locatie-inwinning, inspectie en bestaande actiefoto's.
+                const alleToestelFotos = lijstFotos(laatsteFoto, inspectieFotoRaw, ...toestelActies.map(a => a.Fotos));
                 let popupHtml = `
                     <div class="popup-titel">${toestel}</div>
-                    ${maakIdentificatieFotosHtml(laatsteFoto)}
-                    <span class="popup-meta">Laatste vrijwilligerscheck: ${laatsteCheck}</span>
+                    ${maakIdentificatieFotosHtml(alleToestelFotos)}
+                    <span class="popup-meta">Laatste update: ${laatsteCheck}</span>
                 `;
 
-                if (openOnderhoudActies.length || afgerondOnderhoudActies.length) {
-                    popupHtml += '<div class="sectie-blok blok-vrijwilliger-open"><strong>🔧 Gewoon onderhoud</strong>';
-                    if (openOnderhoudActies.length) {
-                        popupHtml += '<p><strong>Openstaande onderhoudsmeldingen</strong></p>';
-                        openOnderhoudActies.forEach(actie => { popupHtml += maakActieHtml(actie, true); });
-                    }
-                    if (afgerondOnderhoudActies.length) {
-                        popupHtml += '<p><strong>Afgeronde onderhoudsmeldingen</strong></p>';
-                        afgerondOnderhoudActies.forEach(actie => { popupHtml += maakActieHtml(actie); });
-                    }
+                if (openOnderhoudActies.length) {
+                    popupHtml += '<div class="sectie-blok blok-vrijwilliger-open"><div class="popup-sectie-kop">🔧 Vrijwilligersmeldingen</div>';
+                    openOnderhoudActies.forEach(actie => { popupHtml += maakActieHtml(actie, true); });
                     popupHtml += '</div>';
-                } else if (heeftVrijwilligerActie) {
-                    popupHtml += `<div class="sectie-blok blok-vrijwilliger-open"><strong>🔧 Vrijwilligers — openstaande melding:</strong>${formatActieLijst(vrijwilligerActiesRaw)}</div>`;
                 } else {
-                    popupHtml += '<div class="sectie-blok blok-ok"><strong>🔧 Gewoon onderhoud:</strong> Geen openstaande meldingen</div>';
+                    popupHtml += '<div class="popup-regel-ok">✓ Geen openstaande vrijwilligersmeldingen</div>';
                 }
 
-                popupHtml += '<div class="sectie-blok blok-inspectie-open"><strong>📋 Jaarlijkse inspectie</strong>';
                 if (heeftOpenActies) {
-                    popupHtml += '<p><strong>Openstaande inspectieacties</strong></p>';
+                    popupHtml += '<div class="sectie-blok blok-inspectie-open"><div class="popup-sectie-kop">📋 Jaarinspectie</div>';
                     openActies.forEach(actie => { popupHtml += maakActieHtml(actie, true); });
+                    popupHtml += '</div>';
                 } else {
-                    popupHtml += '<p>Geen openstaande inspectieacties.</p>';
+                    popupHtml += '<div class="popup-regel-ok">✓ Geen openstaande jaarinspectieacties</div>';
                 }
 
-                if (afgerondeActies.length) {
-                    popupHtml += '<p><strong>Afgeronde inspectieacties</strong></p>';
-                    afgerondeActies.forEach(actie => { popupHtml += maakActieHtml(actie); });
-                }
-                popupHtml += '</div>';
-
-                // Toon de oude inspectiesamenvatting alleen als er nog geen
-                // gekoppelde acties uit KaartActies beschikbaar zijn.
-                if (toestelActies.length === 0 && heeftInspectieActie) {
-                    popupHtml += `
-                        <div class="sectie-blok blok-inspectie-open">
-                            <strong>📋 Jaarinspectie — Actie open:</strong>
-                            ${formatActieLijst(findColumn(row, ['inspectie_acties']))}
-                        </div>`;
+                // Afgeronde items blijven beschikbaar als compacte uitklapbare historie.
+                const afgerondeAlleActies = [...afgerondOnderhoudActies, ...afgerondeActies];
+                if (afgerondeAlleActies.length) {
+                    popupHtml += '<details class="historie-uitklap"><summary>Afgeronde meldingen en acties (' + afgerondeAlleActies.length + ')</summary>';
+                    afgerondeAlleActies.forEach(actie => { popupHtml += maakActieHtml(actie, true); });
+                    popupHtml += '</details>';
                 }
 
                 popupHtml += '<div class="knoppen-rij">';
-
-                if (inspectieFotoRaw) {
-                    const fotos = inspectieFotoRaw.split(';').map(veiligeUrl).filter(Boolean);
-                    fotos.forEach((url, index) => {
-                        const label = fotos.length > 1 ? `📷 Inspectiefoto ${index + 1}` : '📷 Inspectiefoto';
-                        popupHtml += `<a href="${escapeHTML(url)}" target="_blank" rel="noopener noreferrer" class="btn btn-inspectie">${label}</a>`;
-                    });
-                }
-
-                const laatsteFotos = laatsteFoto.split(';').map(veiligeUrl).filter(Boolean);
-                laatsteFotos.forEach((url, index) => {
-                    const label = laatsteFotos.length > 1 ? `📷 Nieuwe foto ${index + 1}` : '📷 Laatste foto';
-                    popupHtml += `<a href="${escapeHTML(url)}" target="_blank" rel="noopener noreferrer" class="btn btn-foto">${label}</a>`;
-                });
 
                 if (googleFormUrl) {
                     popupHtml += `<a href="${escapeHTML(maakMeldingUrl(toestelId))}" target="_blank" rel="noopener noreferrer" class="btn btn-melden">➕ Nieuwe melding maken</a>`;
@@ -995,7 +1015,7 @@ const kaartWachtwoord = 'tuindorp1954';
 
                 const statusIcon = L.divIcon({
                     className: '',
-                    html: `<div class="status-marker" style="background:${kleur}">${symbool}</div>`,
+                    html: `<div class="status-marker" style="background:${kleur}">${markerSymbool || (kleur === '#28a745' ? '✓' : '•')}</div>`,
                     iconSize: [34, 34],
                     iconAnchor: [17, 17],
                     popupAnchor: [0, -17]
@@ -1212,7 +1232,12 @@ if (sessionStorage.getItem('svtuindorpToegang') === 'ja') {
             option.textContent = t.naam;
             select.appendChild(option);
         });
-        if (beschikbareToestellen.some(t => t.id === vorigeKeuze)) select.value = vorigeKeuze;
+        if (beschikbareToestellen.some(t => t.id === vorigeKeuze)) {
+            select.value = vorigeKeuze;
+            select.dispatchEvent(new Event('change'));
+        } else {
+            maakBestaandeFotosInwinningHtml([]);
+        }
     }
 
     function stopInwinningGps() {
@@ -1466,8 +1491,10 @@ if (sessionStorage.getItem('svtuindorpToegang') === 'ja') {
         const huidigeIndex = beschikbareToestellen.findIndex(t => t.id === select.value);
         if (huidigeIndex >= 0 && huidigeIndex < beschikbareToestellen.length - 1) {
             select.value = beschikbareToestellen[huidigeIndex + 1].id;
+            select.dispatchEvent(new Event('change'));
         } else {
             select.value = '';
+            select.dispatchEvent(new Event('change'));
             document.getElementById('inwinning-melding').textContent += ' Alle toestellen in de lijst zijn doorlopen.';
         }
     }
@@ -1496,6 +1523,11 @@ if (sessionStorage.getItem('svtuindorpToegang') === 'ja') {
         // Gebruik de bestaande coördinaten uit Overzicht als startpunt.
         // GPS blijft optioneel en kan daarna nog als nieuwe positie worden gebruikt.
         const gekozen = beschikbareToestellen.find(t => t.id === this.value);
+        const actiesVanToestel = alleKaartActies.filter(a => sleutel(a.ToestelID) === this.value);
+        const fotosVanActies = actiesVanToestel.flatMap(a => lijstFotos(a.Fotos));
+        maakBestaandeFotosInwinningHtml(gekozen
+            ? lijstFotos(gekozen.laatsteFoto, gekozen.inspectieFoto, ...fotosVanActies)
+            : []);
         if (gekozen && Number.isFinite(gekozen.lat) && Number.isFinite(gekozen.lng) &&
             Math.abs(gekozen.lat) <= 90 && Math.abs(gekozen.lng) <= 180) {
             inwinningLocatie = { lat: gekozen.lat, lng: gekozen.lng };
