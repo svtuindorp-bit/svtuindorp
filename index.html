@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>V22_Speeltuin Beheer & Statuskaart</title>
+    <title>V23_Speeltuin Beheer & Statuskaart</title>
 
     <!-- Leaflet CSS -->
     <link
@@ -846,7 +846,7 @@ const kaartWachtwoord = 'tuindorp1954';
             : (statusLower === 'gedaan' ? 'actie-status-gedaan' : 'actie-status-open');
         const titel = actie.Categorie || (actie.Toestel || 'Melding');
         const datum = sleutel(actie.LaatsteUpdate) || sleutel(actie.InspectieDatum) || sleutel(actie.Tijdstempel) || 'datum onbekend';
-        const fotos = String(actie.Fotos || '').split(';').map(veiligeUrl).filter(Boolean);
+        const fotos = lijstFotos(actie.Fotos);
         const fotoHtml = maakFotoHtml(fotos);
 
         let inhoud = '';
