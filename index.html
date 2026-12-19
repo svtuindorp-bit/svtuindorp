@@ -741,11 +741,30 @@ const kaartWachtwoord = 'tuindorp1954';
         return url.href;
     }
 
-    function fotoWeergaveUrl(url) {
-        // Gebruik Drive-thumbnail-URL's voor betrouwbare kleine previews.
-        const match = url.match(/(?:drive\.google\.com\/(?:file\/d\/|open\?id=|uc\?.*?id=|thumbnail\?id=)|docs\.google\.com\/uc\?id=)([a-zA-Z0-9_-]+)/);
-        return match ? `https://drive.google.com/thumbnail?id=${match[1]}&sz=w600` : url;
+   function fotoWeergaveUrl(value) {
+    const raw = veiligeUrl(value);
+    if (!raw) return '';
+
+    try {
+        const url = new URL(raw);
+        let fileId = url.searchParams.get('id');
+
+        // Herken ook links van het type /file/d/FILE_ID/view
+        if (!fileId) {
+            const match = url.pathname.match(/\/file\/d\/([^/]+)/);
+            if (match) fileId = match[1];
+        }
+
+        // Gebruik de oorspronkelijke URL als er geen Drive-ID gevonden is
+        if (!fileId) return raw;
+
+        return 'https://drive.google.com/thumbnail?id=' +
+            encodeURIComponent(fileId) + '&sz=w1000';
+    } catch (error) {
+        console.warn('Foto-URL kon niet worden verwerkt:', value, error);
+        return raw;
     }
+}
 
     function lijstFotos(...bronnen) {
         return [...new Set(bronnen.flatMap(bron =>
