@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>V20_Speeltuin Beheer & Statuskaart</title>
+    <title>V21_Speeltuin Beheer & Statuskaart</title>
 
     <!-- Leaflet CSS -->
     <link
@@ -127,7 +127,10 @@
         .actie-samenvatting {
             cursor: pointer;
             font-weight: bold;
-            display: block;
+            display: flex;
+            align-items: baseline;
+            gap: 7px;
+            min-width: 0;
             list-style: none;
         }
         .actie-samenvatting::-webkit-details-marker { display: none; }
@@ -138,13 +141,22 @@
             font-size: 11px;
         }
         details[open] > .actie-samenvatting:before { content: '▼'; }
-        .actie-samenvatting-tekst { display: inline; }
-        .actie-samenvatting-meta {
+        .actie-samenvatting-tekst {
             display: block;
-            margin: 4px 0 0 18px;
+            flex: 1 1 auto;
+            min-width: 0;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+        }
+        .actie-samenvatting-meta {
+            display: inline-block;
+            flex: 0 0 auto;
+            margin: 0;
             color: #555;
             font-size: 11px;
             font-weight: normal;
+            white-space: nowrap;
         }
         .actie-fotos {
             display: flex;
@@ -766,9 +778,27 @@ const kaartWachtwoord = 'tuindorp1954';
     }
 }
 
+    function fotoFallbackUrl(value) {
+        const raw = veiligeUrl(value);
+        if (!raw) return '';
+        try {
+            const url = new URL(raw);
+            let fileId = url.searchParams.get('id');
+            if (!fileId) {
+                const match = url.pathname.match(/\/file\/d\/([^/]+)/);
+                if (match) fileId = match[1];
+            }
+            return fileId
+                ? 'https://drive.google.com/uc?export=view&id=' + encodeURIComponent(fileId)
+                : raw;
+        } catch (_) {
+            return raw;
+        }
+    }
+
     function lijstFotos(...bronnen) {
         return [...new Set(bronnen.flatMap(bron =>
-            String(bron || '').split(/[;\\n,]+/).map(veiligeUrl).filter(Boolean)
+            String(bron || '').split(/[;,\r\n]+/).map(veiligeUrl).filter(Boolean)
         ))];
     }
 
@@ -781,7 +811,7 @@ const kaartWachtwoord = 'tuindorp1954';
         }
         container.innerHTML = '<strong>Bestaande foto’s van dit toestel</strong><div class="foto-rij">' +
             fotos.slice(0, 12).map((url, i) =>
-                `<a href="${escapeHTML(url)}" target="_blank" rel="noopener noreferrer"><img src="${escapeHTML(fotoWeergaveUrl(url))}" alt="Bestaande foto ${i + 1}" loading="lazy" onerror="this.parentElement.style.display='none'"></a>`
+                `<a href="${escapeHTML(url)}" target="_blank" rel="noopener noreferrer"><img src="${escapeHTML(fotoWeergaveUrl(url))}" alt="Bestaande foto ${i + 1}" loading="lazy" onerror="if(!this.dataset.fallback){this.dataset.fallback='1';this.src='${escapeHTML(fotoFallbackUrl(url))}'}else{this.parentElement.style.display='none'}"></a>`
             ).join('') + '</div>';
     }
 
@@ -790,7 +820,7 @@ const kaartWachtwoord = 'tuindorp1954';
         let html = '<div class="actie-fotos">';
         fotos.forEach((url, index) => {
             const afbeeldingUrl = fotoWeergaveUrl(url);
-            html += `<a href="${escapeHTML(url)}" target="_blank" rel="noopener noreferrer" aria-label="Open foto ${index + 1}" onclick="event.stopPropagation()"><img src="${escapeHTML(afbeeldingUrl)}" alt="Foto ${index + 1}" loading="lazy" onerror="this.style.display='none'; this.parentElement.textContent='📷 Foto ${index + 1}';"></a>`;
+            html += `<a href="${escapeHTML(url)}" target="_blank" rel="noopener noreferrer" aria-label="Open foto ${index + 1}" onclick="event.stopPropagation()"><img src="${escapeHTML(afbeeldingUrl)}" alt="Foto ${index + 1}" loading="lazy" onerror="if(!this.dataset.fallback){this.dataset.fallback='1';this.src='${escapeHTML(fotoFallbackUrl(url))}'}else{this.style.display='none';this.parentElement.textContent='📷 Foto ${index + 1}'}"></a>`;
         });
         html += '</div>';
         return html;
@@ -802,7 +832,7 @@ const kaartWachtwoord = 'tuindorp1954';
         let html = '<div class="popup-fotos-identificatie" aria-label="Foto’s van dit speeltoestel">';
         urls.slice(0, 4).forEach((url, index) => {
             const afbeeldingUrl = fotoWeergaveUrl(url);
-            html += `<a href="${escapeHTML(url)}" target="_blank" rel="noopener noreferrer" aria-label="Open identificatiefoto ${index + 1}" onclick="event.stopPropagation()"><img src="${escapeHTML(afbeeldingUrl)}" alt="Identificatiefoto ${index + 1}" loading="lazy" onerror="this.parentElement.style.display='none'"></a>`;
+            html += `<a href="${escapeHTML(url)}" target="_blank" rel="noopener noreferrer" aria-label="Open identificatiefoto ${index + 1}" onclick="event.stopPropagation()"><img src="${escapeHTML(afbeeldingUrl)}" alt="Identificatiefoto ${index + 1}" loading="lazy" onerror="if(!this.dataset.fallback){this.dataset.fallback='1';this.src='${escapeHTML(fotoFallbackUrl(url))}'}else{this.parentElement.style.display='none'}"></a>`;
         });
         html += '</div>';
         return html;
