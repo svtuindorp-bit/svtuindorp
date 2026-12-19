@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>V16_Speeltuin Beheer & Statuskaart</title>
+    <title>V17_Speeltuin Beheer & Statuskaart</title>
 
     <!-- Leaflet CSS -->
     <link
@@ -49,8 +49,6 @@
         .actie-inhoud { font-size: 12px; }
         .actie-kaart details > summary { list-style: none; }
         .actie-kaart details > summary::-webkit-details-marker { display:none; }
-        .actie-kaart details > summary:after { content: '＋'; font-weight: bold; margin-left: 4px; }
-        .actie-kaart details[open] > summary:after { content: '−'; }
         .actie-kaart .btn-reageren { margin: 5px 0 0; padding: 5px 8px; font-size: 11px; }
         .popup-sectie-kop { font-size: 12px; font-weight: bold; margin-bottom: 3px; }
         .popup-regel-ok { background:#eaf7ee; border-left:3px solid #28a745; color:#176b35; padding:5px 7px; margin:4px 0; border-radius:3px; font-size:11px; }
@@ -258,20 +256,12 @@
             box-shadow: 0 0 2px rgba(0,0,0,0.5);
         }
 
-        .status-marker {
-            width: 34px;
-            height: 34px;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            border: 2px solid #fff;
-            border-radius: 50%;
-            box-shadow: 0 2px 6px rgba(0,0,0,.4);
-            color: #fff;
-            font-size: 19px;
-            line-height: 1;
-            box-sizing: border-box;
-        }
+        .status-marker-svg { display:block; overflow:visible; }
+        .legenda-marker { width:27px; height:27px; flex:0 0 27px; display:block; }
+        .legenda { padding:9px 12px; font-size:12px; line-height:1.45; }
+        .legenda h4 { margin:0 0 7px; font-size:13px; }
+        .legenda-item { display:flex; align-items:center; gap:8px; margin:4px 0; }
+
 
         /* Foutmelding banner */
         .foutmelding {
@@ -652,6 +642,23 @@ const kaartWachtwoord = 'tuindorp1954';
     // Centrale markerlaag: bij verversen eerst oude markers verwijderen.
     const markersLaag = L.layerGroup().addTo(map);
 
+    // Alle kaart- en legenda-iconen gebruiken exact dezelfde SVG-vorm.
+    // De driehoek blijft volledig binnen de witte buitenrand van de cirkel.
+    function maakMarkerSvg(type, size = 34) {
+        const groen = type === 'goed';
+        const cirkel = groen ? '#28a745' : '#f28c00';
+        let symbool = '';
+        if (type === 'vrijwilliger' || type === 'combi') {
+            const uitroepkleur = type === 'combi' ? '#d71920' : '#111111';
+            symbool = `<path d="M17 5.2 L29 27.8 H5 Z" fill="#ffeb3b" stroke="#242424" stroke-width="1.35" stroke-linejoin="round"/><path d="M17 12.2 V20.2" stroke="${uitroepkleur}" stroke-width="2.7" stroke-linecap="round"/><circle cx="17" cy="24" r="1.55" fill="${uitroepkleur}"/>`;
+        } else if (type === 'inspectie') {
+            symbool = '<path d="M17 8 V22" stroke="#d71920" stroke-width="3.8" stroke-linecap="round"/><circle cx="17" cy="27" r="2.1" fill="#d71920"/>';
+        } else if (groen) {
+            symbool = '<path d="M9.5 17.5 L14.5 22.5 L25 11.5" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>';
+        }
+        return `<svg class="status-marker-svg" xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 34 34" role="img" aria-hidden="true"><circle cx="17" cy="17" r="15.7" fill="${cirkel}" stroke="#fff" stroke-width="2"/>${symbool}</svg>`;
+    }
+
     // Kaartlagen-menu rechtsboven toevoegen
     const basisKaarten = {
         "🛰️ Luchtfoto": luchtfoto,
@@ -664,11 +671,10 @@ const kaartWachtwoord = 'tuindorp1954';
     legenda.onAdd = function() {
         const div = L.DomUtil.create('div', 'legenda');
         div.innerHTML = `
-            <h4>Status Speeltoestellen</h4>
-            <div class="legenda-item"><span class="bolletje" style="background:#fd7e14;"></span> Actie vereist (oranje bolletje)</div>
-            <div class="legenda-item"><span>🔺<b style="color:#dc3545">!</b></span> Openstaande jaarinspectie</div>
-            <div class="legenda-item"><span style="font-weight:bold;color:#111;font-size:18px">!</span> Openstaande vrijwilligersmelding</div>
-            <div class="legenda-item"><span class="bolletje" style="background:#28a745;"></span> Geen openstaande acties</div>
+            <h4>Legenda</h4>
+            <div class="legenda-item"><svg class="legenda-marker" viewBox="0 0 34 34" aria-hidden="true">${maakMarkerSvg('goed', 27).replace('class="status-marker-svg" ', '')}</svg><span>Goed</span></div>
+            <div class="legenda-item"><span class="legenda-marker">${maakMarkerSvg('vrijwilliger', 27)}</span><span>Openstaande vrijwilligersmelding</span></div>
+            <div class="legenda-item"><span class="legenda-marker">${maakMarkerSvg('inspectie', 27)}</span><span>Openstaande jaarinspectie</span></div>
         `;
         return div;
     };
@@ -965,14 +971,15 @@ const kaartWachtwoord = 'tuindorp1954';
                     findColumn(row, ['laatste_check']) || '-'
                 );
 
-                // Iedere open actie krijgt een oranje bolletje. De vorm geeft het type aan.
+                // Vrijwilliger = gele driehoek met zwart !; jaarinspectie = rood !;
+                // combinatie = gele driehoek met rood ! (alleen als kaartmarker).
                 const heeftActie = heeftJaarinspectieActie || heeftVrijwilligerActie;
-                let markerSymbool = '';
-                if (heeftJaarinspectieActie) markerSymbool += '<span class="marker-driehoek">▲<b>!</b></span>';
-                if (heeftVrijwilligerActie) markerSymbool += '<span class="marker-vrijwilliger">!</span>';
-                const kleur = heeftActie ? '#fd7e14' :
+                const markerType = heeftJaarinspectieActie && heeftVrijwilligerActie ? 'combi' :
+                    (heeftJaarinspectieActie ? 'inspectie' :
+                    (heeftVrijwilligerActie ? 'vrijwilliger' :
                     ((afgerondeActies.length || afgerondOnderhoudActies.length ||
-                      status === 'OK (Routinecontrole)' || status === 'Opgelost') ? '#28a745' : '#6c757d');
+                      status === 'OK (Routinecontrole)' || status === 'Opgelost') ? 'goed' : 'neutraal')));
+                const kleur = heeftActie ? '#f28c00' : (markerType === 'goed' ? '#28a745' : '#6c757d');
 
                 // Toon foto's bovenaan: locatie-inwinning, inspectie en bestaande actiefoto's.
                 const alleToestelFotos = lijstFotos(laatsteFoto, inspectieFotoRaw, ...toestelActies.map(a => a.Fotos));
@@ -1015,9 +1022,11 @@ const kaartWachtwoord = 'tuindorp1954';
 
                 const statusIcon = L.divIcon({
                     className: '',
-                    html: `<div class="status-marker" style="background:${kleur}">${markerSymbool || (kleur === '#28a745' ? '✓' : '•')}</div>`,
-                    iconSize: [34, 34],
-                    iconAnchor: [17, 17],
+                    html: markerType === 'neutraal'
+                        ? `<div style="width:14px;height:14px;border-radius:50%;background:#6c757d;border:2px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,.4)"></div>`
+                        : maakMarkerSvg(markerType, 34),
+                    iconSize: markerType === 'neutraal' ? [18, 18] : [34, 34],
+                    iconAnchor: markerType === 'neutraal' ? [9, 9] : [17, 17],
                     popupAnchor: [0, -17]
                 });
 
