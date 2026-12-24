@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>V25_Speeltuin Beheer & Statuskaart</title>
+    <title>V26_Speeltuin Beheer & Statuskaart</title>
 
     <!-- Leaflet CSS -->
     <link
@@ -1020,15 +1020,21 @@ const kaartWachtwoord = 'tuindorp1954';
                 const toestelActies = toestelId ? (actiesPerToestel.get(toestelId) || []) : [];
                 const isOnderhoud = a => sleutel(a.Categorie).toLowerCase() === 'onderhoud';
                 const isActief = a => ['open', 'gedaan'].includes(sleutel(a.Status).toLowerCase());
+                const isAfgerond = a => ['gecontroleerd', 'opgelost'].includes(sleutel(a.Status).toLowerCase());
                 const onderhoudActies = toestelActies.filter(isOnderhoud);
                 const openOnderhoudActies = onderhoudActies.filter(isActief);
-                const afgerondOnderhoudActies = onderhoudActies.filter(a => sleutel(a.Status).toLowerCase() === 'gecontroleerd');
+                const afgerondOnderhoudActies = onderhoudActies.filter(isAfgerond);
                 const inspectieActies = toestelActies.filter(a => !isOnderhoud(a));
                 const openActies = inspectieActies.filter(isActief);
                 const afgerondeActies = inspectieActies.filter(a => sleutel(a.Status).toLowerCase() === 'gecontroleerd');
 
-                const heeftVrijwilligerActie = openOnderhoudActies.length > 0 || (vrijwilligerActiesRaw !== '' &&
-                    vrijwilligerActiesRaw.toLowerCase() !== 'geen openstaande punten');
+                // Als er concrete onderhoudsrecords zijn, zijn die leidend.
+                // Zo kan een verouderde samenvatting in Overzicht een opgeloste melding
+                // niet opnieuw als open waarschuwing tonen.
+                const heeftVrijwilligerActie = onderhoudActies.length > 0
+                    ? openOnderhoudActies.length > 0
+                    : (vrijwilligerActiesRaw !== '' &&
+                       vrijwilligerActiesRaw.toLowerCase() !== 'geen openstaande punten');
                 const heeftOpenActies = openActies.length > 0;
                 const inspectieActiesRaw = sleutel(findColumn(row, ['inspectie_acties']));
                 const heeftInspectieActie = inspectieActiesRaw !== '' &&
