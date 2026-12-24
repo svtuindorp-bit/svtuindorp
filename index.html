@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>V24_Speeltuin Beheer & Statuskaart</title>
+    <title>V25_Speeltuin Beheer & Statuskaart</title>
 
     <!-- Leaflet CSS -->
     <link
@@ -456,10 +456,12 @@
     <div class="beheer-kaart">
         <h2 id="beheer-paneel-titel">Beheerdersomgeving</h2>
         <p id="beheer-status"></p>
-        <p>Je bent ingelogd als beheerder van de SV Tuindorp-speelkaart.</p>
+        <p>Je bent ingelogd bij de SV Tuindorp-speelkaart.</p>
+        <section id="inspecteurs-paneel">
         <h3 style="margin:18px 0 6px;">Herstelwerkzaamheden ter controle</h3>
-        <p>Hieronder staan alleen werkzaamheden die door een vrijwilliger als uitgevoerd zijn gemeld en nog door een inspecteur moeten worden gecontroleerd.</p>
+        <p>Hieronder staan werkzaamheden die als uitgevoerd zijn gemeld en nog door een inspecteur moeten worden gecontroleerd.</p>
         <div id="inspectie-wachtlijst" aria-live="polite"><p>De controlelijst wordt geladen…</p></div>
+        </section>
         <div class="beheer-footer">
             <div class="beheer-knoppen">
                 <button class="beheer-secundair" type="button" onclick="beheerUitloggen()">Uitloggen</button>
@@ -506,6 +508,7 @@
 <form id="svtuindorp-auth-form" method="post" target="svtuindorpAuthFrame" style="display:none">
     <input type="hidden" name="idToken" id="svtuindorp-id-token">
     <input type="hidden" name="nonce" id="svtuindorp-auth-nonce">
+    <input type="hidden" name="controlePayload" id="svtuindorp-controle-payload">
 </form>
 
 
@@ -559,8 +562,7 @@ const kaartWachtwoord = 'tuindorp1954';
     // Vooraf ingevuld meldformulier: entry.622308228 = ToestelID.
     const googleFormUrl = 'https://docs.google.com/forms/d/e/1FAIpQLSeL0rd9z-I0vAFUuGLyX7GAW6sazTW2PJZ9MDH8vEf4LFsdTg/viewform?usp=pp_url&entry.622308228=';
 
-    // Vooraf ingevuld inspecteursformulier: beide velden worden per actie gekoppeld.
-    const googleFormKeuringUrl = 'https://docs.google.com/forms/d/e/1FAIpQLSeF_SBvug3CVnipqsQxB6Ftj-HH5nDR-jazXlVJTfb1xxD9wA/viewform?usp=pp_url&entry.1526588889=ActieNummerTest&entry.1166987620=ToestelIDTest';
+    // Keuringen worden via een rolbeveiligde Apps Script-actie verwerkt.
     let alleKaartActies = []; 
 
     // Vooraf ingevulde link naar het vrijwilligersformulier.
@@ -582,6 +584,7 @@ const kaartWachtwoord = 'tuindorp1954';
     let inwinningKaart = null;
     let inwinningMarker = null;
     let beheerderIdToken = '';
+    let beheerderRol = 'beheerder';
 
 
     // ==========================================
@@ -889,26 +892,21 @@ const kaartWachtwoord = 'tuindorp1954';
             </div>`;
     }
 
-    function maakKeuringUrl(actie) {
-        const url = new URL(googleFormKeuringUrl);
-        url.searchParams.set('entry.1526588889', sleutel(actie.actie_id));
-        url.searchParams.set('entry.1166987620', sleutel(actie.ToestelID));
-        return url.href;
-    }
-
     function toonKeuringen() {
+        const paneel = document.getElementById('inspecteurs-paneel');
         const lijst = document.getElementById('inspectie-wachtlijst');
-        if (!lijst) return;
+        if (!lijst || !paneel) return;
+        const magControleren = ['inspecteur', 'hoofdbeheerder'].includes(beheerderRol);
+        paneel.style.display = magControleren ? 'block' : 'none';
+        if (!magControleren) return;
 
         const teControleren = alleKaartActies.filter(actie =>
             sleutel(actie.Status).toLowerCase() === 'gedaan'
         );
-
         if (!teControleren.length) {
             lijst.innerHTML = '<p>Er staan momenteel geen uitgevoerde herstelwerkzaamheden klaar voor controle.</p>';
             return;
         }
-
         lijst.innerHTML = teControleren.map(actie => {
             const toestel = sleutel(actie.Toestel) || sleutel(actie.ToestelID) || 'Onbekend toestel';
             const actieId = sleutel(actie.actie_id);
@@ -919,9 +917,44 @@ const kaartWachtwoord = 'tuindorp1954';
                 <small>Actienummer: ${escapeHTML(actieId)}</small>
                 ${constatering ? `<p><strong>Oorspronkelijke melding:</strong> ${escapeHTML(constatering)}</p>` : ''}
                 ${werkzaamheden ? `<p><strong>Gemeld uitgevoerd werk:</strong> ${escapeHTML(werkzaamheden)}</p>` : ''}
-                <a class="btn-reageren" href="${escapeHTML(maakKeuringUrl(actie))}" target="_blank" rel="noopener noreferrer">Keuring uitvoeren</a>
+                <label style="display:block;margin:8px 0 4px;" for="controle-opmerking-${escapeHTML(actieId)}">Opmerking (optioneel)</label>
+                <textarea id="controle-opmerking-${escapeHTML(actieId)}" rows="2" style="width:100%;box-sizing:border-box;" placeholder="Opmerking bij de controle"></textarea>
+                <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px;">
+                  <button type="button" class="btn-reageren" data-actie-id="${escapeHTML(actieId)}" data-toestel-id="${escapeHTML(actie.ToestelID)}" data-resultaat="Akkoord">Goedkeuren</button>
+                  <button type="button" class="btn-reageren" data-actie-id="${escapeHTML(actieId)}" data-toestel-id="${escapeHTML(actie.ToestelID)}" data-resultaat="Afgekeurd">Afkeuren</button>
+                </div>
             </div>`;
         }).join('');
+        lijst.querySelectorAll('button[data-actie-id]').forEach(knop => {
+            knop.addEventListener('click', () => verstuurControle(
+                knop.dataset.actieId, knop.dataset.toestelId, knop.dataset.resultaat
+            ));
+        });
+    }
+
+    function verstuurControle(actieId, toestelId, resultaat) {
+        if (!beheerderIngelogd || !['inspecteur', 'hoofdbeheerder'].includes(beheerderRol)) {
+            alert('Je hebt geen rechten om reparaties te controleren.');
+            return;
+        }
+        const veld = document.getElementById('controle-opmerking-' + actieId);
+        const payload = {
+            idToken: beheerderIdToken,
+            actieId: actieId,
+            toestelId: toestelId,
+            resultaat: resultaat,
+            opmerking: veld ? veld.value.trim() : ''
+        };
+        const nonceBytes = new Uint8Array(16);
+        window.crypto.getRandomValues(nonceBytes);
+        actieveLoginNonce = Array.from(nonceBytes).map(b => b.toString(16).padStart(2, '0')).join('');
+        payload.nonce = actieveLoginNonce;
+        const formulier = document.getElementById('svtuindorp-auth-form');
+        formulier.action = beheerLoginEndpoint;
+        formulier.method = 'post';
+        formulier.target = 'svtuindorpAuthFrame';
+        document.getElementById('svtuindorp-controle-payload').value = JSON.stringify(payload);
+        formulier.submit();
     }
 
     async function laadGegevens() {
@@ -1212,9 +1245,21 @@ if (sessionStorage.getItem('svtuindorpToegang') === 'ja') {
     }
 
     window.addEventListener('message', function(event) {
-        if (!event.data || !['SVTUINDORP_AUTH', 'SVTUINDORP_INWINNING'].includes(event.data.type)) return;
+        if (!event.data || !['SVTUINDORP_AUTH', 'SVTUINDORP_INWINNING', 'SVTUINDORP_CONTROLE'].includes(event.data.type)) return;
         if (!actieveLoginNonce || event.data.nonce !== actieveLoginNonce) return;
         actieveLoginNonce = '';
+
+        if (event.data.type === 'SVTUINDORP_CONTROLE') {
+            document.getElementById('svtuindorp-controle-payload').value = '';
+            const resultaat = event.data.resultaat || {};
+            if (resultaat.opgeslagen) {
+                document.getElementById('beheer-status').textContent = 'Controle opgeslagen: ' + resultaat.actieId + ' – ' + resultaat.resultaat + '.';
+                laadGegevens().then(() => toonKeuringen()).catch(() => toonKeuringen());
+            } else {
+                alert(resultaat.melding || 'De controle kon niet worden opgeslagen.');
+            }
+            return;
+        }
 
         if (event.data.type === 'SVTUINDORP_INWINNING') {
             const melding = document.getElementById('inwinning-melding');
@@ -1265,6 +1310,7 @@ if (sessionStorage.getItem('svtuindorpToegang') === 'ja') {
         if (resultaat.toegestaan === true) {
             beheerderIngelogd = true;
             beheerderIdToken = document.getElementById('svtuindorp-id-token').value;
+            beheerderRol = String(resultaat.rolCode || resultaat.rol || 'beheerder').toLowerCase();
             document.getElementById('beheer-login-scherm').style.display = 'none';
             document.getElementById('beheer-status').textContent =
                 'Toegang verleend: ' + (resultaat.email || '') +
@@ -1561,6 +1607,7 @@ if (sessionStorage.getItem('svtuindorpToegang') === 'ja') {
     function beheerUitloggen() {
         beheerderIngelogd = false;
         beheerderIdToken = '';
+        beheerderRol = 'beheerder';
         if (window.google && google.accounts && google.accounts.id) {
             google.accounts.id.disableAutoSelect();
         }
