@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>V26_Speeltuin Beheer & Statuskaart</title>
+    <title>V27_Speeltuin Beheer & Statuskaart</title>
 
     <!-- Leaflet CSS -->
     <link
@@ -272,7 +272,13 @@
         .legenda-marker { width:27px; height:27px; flex:0 0 27px; display:block; }
         .legenda { padding:9px 12px; font-size:12px; line-height:1.45; }
         .legenda h4 { margin:0 0 7px; font-size:13px; }
-        .legenda-item { display:flex; align-items:center; gap:8px; margin:4px 0; }
+        .legenda-item { display:flex; align-items:center; gap:8px; margin:3px 0; }
+        /* Houd de volledige legenda binnen het zichtbare scherm, ook op tablets. */
+        .leaflet-bottom.leaflet-right { bottom: max(10px, env(safe-area-inset-bottom)); }
+        .leaflet-control .legenda { box-sizing:border-box; max-width:calc(100vw - 28px); max-height:calc(100vh - 90px); max-height:calc(100dvh - 90px); overflow-y:auto; overscroll-behavior:contain; padding:7px 10px; line-height:1.3; }
+        .toestel-label { background:rgba(255,255,255,.94); border:1px solid #444; border-radius:4px; color:#171717; font-size:12px; font-weight:700; padding:2px 5px; box-shadow:0 1px 4px rgba(0,0,0,.35); white-space:nowrap; }
+        .toestel-label:before { border-top-color:#444; }
+        @media (max-height: 700px) { .leaflet-control .legenda { max-height:calc(100dvh - 76px); padding:5px 8px; } .legenda-marker { width:23px; height:23px; flex-basis:23px; } }
 
 
         /* Foutmelding banner */
@@ -475,7 +481,7 @@
 <div id="locatie-inwinning-scherm" class="beheer-overlay" role="dialog" aria-modal="true" aria-labelledby="inwinning-titel">
     <div class="beheer-kaart inwinning-kaart">
         <h2 id="inwinning-titel">Speeltoestelleninformatie en foto's bijwerken</h2>
-        <p class="inwinning-info">Kies een speeltoestel, bepaal de GPS-locatie en versleep de pin zo nodig naar de exacte plek op de luchtfoto. Na opslaan worden de kaartpositie en eventuele nieuwe foto’s direct bijgewerkt. De oorspronkelijke GPS-meting blijft bewaard in LocatieInwinning.</p>
+        <p class="inwinning-info">Kies een speeltoestel, controleer de bestaande kaartlocatie of meet de GPS opnieuw en versleep de pin zo nodig. Je kunt openbare overzichtsfoto’s toevoegen of vervangen, maar ook privéfoto’s zoals certificaten en keurmerken opslaan. De oorspronkelijke GPS-meting blijft bewaard in LocatieInwinning.</p>
         <div class="inwinning-paneel">
             <label for="inwinning-toestel">Speeltoestel</label>
             <select id="inwinning-toestel"><option value="">Eerst de toestellen laden…</option></select>
@@ -489,7 +495,20 @@
             <div id="inwinning-kaart"></div>
             <div class="inwinning-kaart-hulp">Sleep de pin naar het midden van het speeltoestel. Zoom in voor een nauwkeurige plaatsing.</div>
             <div id="inwinning-coordinaten">Nog geen locatie bepaald.</div>
-            <label for="inwinning-fotos">Foto's van dit speeltoestel (maximaal 4)</label>
+            <label for="inwinning-foto-type">Soort foto</label>
+            <select id="inwinning-foto-type">
+                <option value="overzicht">Overzichtfoto – zichtbaar op de openbare kaart</option>
+                <option value="certificaat">Certificaat / keurmerk – privé voor beheer</option>
+                <option value="beheer">Overige beheerfoto – privé</option>
+            </select>
+            <div id="overzicht-foto-keuze">
+                <label for="inwinning-foto-actie">Wat wil je met bestaande overzichtsfoto's doen?</label>
+                <select id="inwinning-foto-actie">
+                    <option value="toevoegen">Nieuwe foto's toevoegen aan de bestaande foto's</option>
+                    <option value="vervangen">Bestaande overzichtsfoto's vervangen</option>
+                </select>
+            </div>
+            <label for="inwinning-fotos">Foto's selecteren (maximaal 4 tegelijk)</label>
             <input id="inwinning-fotos" type="file" accept="image/*" multiple>
             <div id="inwinning-foto-overzicht" aria-live="polite">Nog geen foto's geselecteerd.</div>
             <div id="inwinning-voortgang"></div>
@@ -656,6 +675,18 @@ const kaartWachtwoord = 'tuindorp1954';
 
     // Centrale markerlaag: bij verversen eerst oude markers verwijderen.
     const markersLaag = L.layerGroup().addTo(map);
+    const kaartLabelZoomDrempel = 19;
+    let kaartLabelMarkers = [];
+
+    function werkKaartlabelsBij() {
+        const zichtbaar = map.getZoom() >= kaartLabelZoomDrempel;
+        kaartLabelMarkers.forEach(marker => {
+            const tooltip = marker.getTooltip && marker.getTooltip();
+            const element = tooltip && tooltip.getElement();
+            if (element) element.style.display = zichtbaar ? '' : 'none';
+        });
+    }
+    map.on('zoomend', werkKaartlabelsBij);
 
     // Alle kaart- en legenda-iconen gebruiken exact dezelfde SVG-vorm.
     // De driehoek blijft volledig binnen de witte buitenrand van de cirkel.
@@ -976,6 +1007,7 @@ const kaartWachtwoord = 'tuindorp1954';
                     id: sleutel(findColumn(row, ['toestelid'])),
                     naam: sleutel(findColumn(row, ['toestel', 'naam'])) ||
                           sleutel(findColumn(row, ['toestelid'])),
+                    kaartlabel: sleutel(findColumn(row, ['kaartlabel', 'kaart_label', 'naam_op_kaart'])),
                     // Bestaande kaartpositie uit Overzicht; wordt de startpositie
                     // voor de pin in de locatie-inwinning.
                     lat: parseFloat(String(findColumn(row, ['lat']) || '').replace(',', '.')),
@@ -998,6 +1030,7 @@ const kaartWachtwoord = 'tuindorp1954';
 
             verbergFoutmelding();
             markersLaag.clearLayers();
+            kaartLabelMarkers = [];
 
             toestellen.forEach(row => {
                 const lat = parseCoordinate(findColumn(row, ['lat', 'latitude']));
@@ -1012,6 +1045,7 @@ const kaartWachtwoord = 'tuindorp1954';
                 // bijvoorbeeld '#03 | Stelten'.
                 const toestelId = sleutel(findColumn(row, ['toestelid']));
                 const toestel = escapeHTML(toestelId || findColumn(row, ['toestel']) || 'Speeltoestel');
+                const kaartlabel = sleutel(findColumn(row, ['kaartlabel', 'kaart_label', 'naam_op_kaart']));
                 const status = sleutel(findColumn(row, ['huidige_status']));
                 const vrijwilligerActiesRaw = sleutel(findColumn(row, ['openstaande_acties']));
                 const laatsteFoto = sleutel(findColumn(row, ['laatste_foto']));
@@ -1048,15 +1082,16 @@ const kaartWachtwoord = 'tuindorp1954';
                     .filter(Boolean);
                 const datumNaarTijd = waarde => {
                     const tekst = String(waarde || '').trim();
-                    const nl = tekst.match(/^(\\d{1,2})[-/](\\d{1,2})[-/](\\d{4})(.*)$/);
+                    const nl = tekst.match(/^(\d{1,2})[-/](\d{1,2})[-/](\d{4})(.*)$/);
                     const datum = nl
                         ? new Date(`${nl[3]}-${nl[2].padStart(2, '0')}-${nl[1].padStart(2, '0')}${nl[4]}`)
                         : new Date(tekst);
                     return Number.isNaN(datum.getTime()) ? 0 : datum.getTime();
                 };
+                const laatsteActieDatum = datumWaarden.reduce((nieuwste, kandidaat) =>
+                    datumNaarTijd(kandidaat) > datumNaarTijd(nieuwste) ? kandidaat : nieuwste, '');
                 const laatsteCheck = escapeHTML(
-                    datumWaarden.sort((x, y) => datumNaarTijd(y) - datumNaarTijd(x))[0] ||
-                    findColumn(row, ['laatste_check']) || '-'
+                    laatsteActieDatum || findColumn(row, ['laatste_check']) || '-'
                 );
 
                 // Vrijwilliger = gele driehoek met zwart !; jaarinspectie = rood !;
@@ -1119,10 +1154,21 @@ const kaartWachtwoord = 'tuindorp1954';
                     popupAnchor: [0, -17]
                 });
 
-                L.marker([lat, lng], { icon: statusIcon })
+                const kaartMarker = L.marker([lat, lng], { icon: statusIcon })
                     .addTo(markersLaag)
                     .bindPopup(popupHtml);
+                if (kaartlabel) {
+                    kaartMarker.bindTooltip(escapeHTML(kaartlabel), {
+                        permanent: true,
+                        direction: 'top',
+                        offset: [0, -15],
+                        className: 'toestel-label',
+                        opacity: 1
+                    });
+                    kaartLabelMarkers.push(kaartMarker);
+                }
             });
+            werkKaartlabelsBij();
         } catch (err) {
             console.error(err);
             toonFoutmelding('Fout bij het laden van de kaartgegevens: ' + err.message);
@@ -1285,13 +1331,24 @@ if (sessionStorage.getItem('svtuindorpToegang') === 'ja') {
                 }
                 laadGegevens().then(() => {
                     melding.style.color = '#176b35';
-                    melding.textContent = 'Locatie opgeslagen en kaart opnieuw ingelezen. ' + (event.data.resultaat.aantalFotos || 0) + ' foto(’s) toegevoegd. Als Google de gepubliceerde CSV nog niet heeft ververst, kan het enkele ogenblikken duren.';
+                    const aantalOpgeslagenFotos = event.data.resultaat.aantalFotos || 0;
+                    if (event.data.resultaat.fotoType === 'overzicht' && aantalOpgeslagenFotos) {
+                        melding.textContent = aantalOpgeslagenFotos + ' openbare overzichtsfoto(’s) ' + (event.data.resultaat.fotoActie === 'vervangen' ? 'vervangen.' : 'toegevoegd.');
+                    } else if (aantalOpgeslagenFotos) {
+                        const priveSoort = event.data.resultaat.fotoType === 'certificaat' ? 'Certificaat-/keurmerkfoto’s' : 'Beheerfoto’s';
+                        melding.textContent = aantalOpgeslagenFotos + ' ' + priveSoort + ' privé opgeslagen (niet zichtbaar op de openbare kaart).';
+                    } else {
+                        melding.textContent = 'Locatie opgeslagen. Er zijn geen foto’s gewijzigd.';
+                    }
+                    melding.textContent += ' De kaartgegevens worden opnieuw ingelezen. Als Google de gepubliceerde CSV nog niet heeft ververst, kan dit enkele ogenblikken duren.';
                 }).catch(() => {
                     melding.style.color = '#8a5a00';
                     melding.textContent = 'Locatie is opgeslagen. De kaart kon nog niet opnieuw worden ingelezen; vernieuw de pagina straks handmatig.';
                 });
                 gaNaarVolgendToestel();
                 document.getElementById('inwinning-fotos').value = '';
+                document.getElementById('inwinning-foto-type').value = 'overzicht';
+                document.getElementById('overzicht-foto-keuze').style.display = 'block';
                 document.getElementById('inwinning-foto-overzicht').textContent = 'Nog geen foto\'s geselecteerd.';
                 document.getElementById('inwinning-opmerking').value = '';
                 document.getElementById('inwinning-voortgang').textContent = '';
@@ -1557,6 +1614,8 @@ if (sessionStorage.getItem('svtuindorpToegang') === 'ja') {
                 gpsLongitude: inwinningGpsStartLocatie ? inwinningGpsStartLocatie.lng : inwinningLocatie.lng,
                 accuracy: inwinningNauwkeurigheid,
                 opmerking: document.getElementById('inwinning-opmerking').value,
+                fotoType: document.getElementById('inwinning-foto-type').value,
+                fotoActie: document.getElementById('inwinning-foto-actie').value,
                 fotos: fotos
             });
         } catch (err) {
@@ -1654,6 +1713,16 @@ if (sessionStorage.getItem('svtuindorpToegang') === 'ja') {
                 'Voor dit toestel is nog geen geldige kaartlocatie beschikbaar. Start de GPS-meting om een positie te bepalen.';
             if (inwinningKaart) inwinningKaart.setView([centerLat, centerLng], 19);
         }
+    });
+
+    document.getElementById('inwinning-foto-type').addEventListener('change', function() {
+        const isOverzicht = this.value === 'overzicht';
+        document.getElementById('overzicht-foto-keuze').style.display = isOverzicht ? 'block' : 'none';
+        if (!isOverzicht) document.getElementById('inwinning-foto-actie').value = 'toevoegen';
+        const uitleg = document.getElementById('inwinning-foto-overzicht');
+        uitleg.textContent = isOverzicht
+            ? 'Overzichtfoto’s worden zichtbaar op de openbare kaart.'
+            : 'Deze foto’s worden privé opgeslagen en verschijnen niet op de openbare kaart.';
     });
 
     document.getElementById('inwinning-fotos').addEventListener('change', function() {
