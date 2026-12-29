@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>V27_Speeltuin Beheer & Statuskaart</title>
+    <title>V28_Speeltuin Beheer & Statuskaart</title>
 
     <!-- Leaflet CSS -->
     <link
@@ -276,7 +276,7 @@
         /* Houd de volledige legenda binnen het zichtbare scherm, ook op tablets. */
         .leaflet-bottom.leaflet-right { bottom: max(10px, env(safe-area-inset-bottom)); }
         .leaflet-control .legenda { box-sizing:border-box; max-width:calc(100vw - 28px); max-height:calc(100vh - 90px); max-height:calc(100dvh - 90px); overflow-y:auto; overscroll-behavior:contain; padding:7px 10px; line-height:1.3; }
-        .toestel-label { background:rgba(255,255,255,.94); border:1px solid #444; border-radius:4px; color:#171717; font-size:12px; font-weight:700; padding:2px 5px; box-shadow:0 1px 4px rgba(0,0,0,.35); white-space:nowrap; }
+        .toestel-label { background:rgba(255,255,255,.96); border:1px solid #444; border-radius:4px; color:#171717; font-size:12px; font-weight:700; padding:2px 5px; box-shadow:0 1px 4px rgba(0,0,0,.35); white-space:nowrap; pointer-events:none; }
         .toestel-label:before { border-top-color:#444; }
         @media (max-height: 700px) { .leaflet-control .legenda { max-height:calc(100dvh - 76px); padding:5px 8px; } .legenda-marker { width:23px; height:23px; flex-basis:23px; } }
 
@@ -655,7 +655,7 @@ const kaartWachtwoord = 'tuindorp1954';
         'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
         {
             attribution: 'Tiles &copy; Esri',
-            maxZoom: 20
+            maxZoom: 22
         }
     );
 
@@ -663,30 +663,65 @@ const kaartWachtwoord = 'tuindorp1954';
         'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
         {
             attribution: '&copy; OpenStreetMap bijdragers',
-            maxZoom: 20
+            maxZoom: 22
         }
     );
 
     const map = L.map('map', {
         center: [centerLat, centerLng],
         zoom: zoomLevel,
+        maxZoom: 22,
         layers: [luchtfoto]
     });
 
     // Centrale markerlaag: bij verversen eerst oude markers verwijderen.
     const markersLaag = L.layerGroup().addTo(map);
-    const kaartLabelZoomDrempel = 19;
+    // Labels verschijnen pas bij een ver ingezoomde kaart.
+    const kaartLabelZoomDrempel = 20;
     let kaartLabelMarkers = [];
+    let kaartLabelsUpdateGepland = false;
 
     function werkKaartlabelsBij() {
         const zichtbaar = map.getZoom() >= kaartLabelZoomDrempel;
+        const kandidaten = [];
         kaartLabelMarkers.forEach(marker => {
             const tooltip = marker.getTooltip && marker.getTooltip();
             const element = tooltip && tooltip.getElement();
-            if (element) element.style.display = zichtbaar ? '' : 'none';
+            if (!element) return;
+            element.style.display = zichtbaar ? '' : 'none';
+            if (zichtbaar) kandidaten.push(element);
+        });
+        if (!zichtbaar) return;
+
+        // Eerst alle labels tonen en daarna op schermpositie controleren.
+        // Een label dat een al geplaatst label overlapt, wordt verborgen.
+        const geplaatst = [];
+        kandidaten.forEach(element => {
+            const rect = element.getBoundingClientRect();
+            const marge = 3;
+            const overlapt = geplaatst.some(andere =>
+                rect.left < andere.right + marge &&
+                rect.right > andere.left - marge &&
+                rect.top < andere.bottom + marge &&
+                rect.bottom > andere.top - marge
+            );
+            if (overlapt) {
+                element.style.display = 'none';
+            } else {
+                geplaatst.push(rect);
+            }
         });
     }
-    map.on('zoomend', werkKaartlabelsBij);
+
+    function planKaartlabelsUpdate() {
+        if (kaartLabelsUpdateGepland) return;
+        kaartLabelsUpdateGepland = true;
+        window.requestAnimationFrame(() => {
+            kaartLabelsUpdateGepland = false;
+            werkKaartlabelsBij();
+        });
+    }
+    map.on('zoomend moveend resize', planKaartlabelsUpdate);
 
     // Alle kaart- en legenda-iconen gebruiken exact dezelfde SVG-vorm.
     // De driehoek blijft volledig binnen de witte buitenrand van de cirkel.
@@ -1519,10 +1554,10 @@ if (sessionStorage.getItem('svtuindorpToegang') === 'ja') {
     function initialiseerInwinningKaart() {
         const element = document.getElementById('inwinning-kaart');
         if (!element || inwinningKaart) return;
-        inwinningKaart = L.map(element, { zoomControl: true, scrollWheelZoom: true });
+        inwinningKaart = L.map(element, { zoomControl: true, scrollWheelZoom: true, maxZoom: 22 });
         L.tileLayer(
             'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
-            { attribution: 'Tiles &copy; Esri', maxZoom: 20 }
+            { attribution: 'Tiles &copy; Esri', maxZoom: 22 }
         ).addTo(inwinningKaart);
         inwinningKaart.setView([centerLat, centerLng], 19);
     }
