@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>V28_Speeltuin Beheer & Statuskaart</title>
+    <title>V29_Speeltuin Beheer & Statuskaart</title>
 
     <!-- Leaflet CSS -->
     <link
@@ -437,6 +437,17 @@
         .inwinning-kaart-hulp { font-size:12px; color:#555; margin:5px 0 0; }
         .inwinning-pin-legenda { font-size:12px; color:#333; margin-top:5px; }
 
+        #toestel-logboek { margin:16px 0 20px; padding:12px; border:1px solid #d5dce2; border-radius:7px; background:#fff; }
+        #toestel-logboek label { display:block; font-weight:600; margin:0 0 6px; }
+        #logboek-toestel { width:100%; max-width:100%; box-sizing:border-box; padding:9px; border:1px solid #adb5bd; border-radius:5px; background:#fff; }
+        #logboek-status { font-size:12px; color:#555; margin:8px 0; min-height:16px; }
+        #logboek-tabel-omhulsel { max-height:290px; overflow:auto; border:1px solid #dee2e6; border-radius:5px; }
+        #logboek-tabel { width:100%; border-collapse:collapse; font-size:12px; }
+        #logboek-tabel th, #logboek-tabel td { padding:7px 8px; border-bottom:1px solid #e5e7eb; text-align:left; vertical-align:top; }
+        #logboek-tabel th { position:sticky; top:0; z-index:1; background:#f1f3f5; }
+        #logboek-tabel details summary { cursor:pointer; color:#1769aa; }
+        #logboek-tabel .logboek-detail { white-space:normal; overflow-wrap:anywhere; padding-top:5px; color:#444; }
+        #logboek-tabel .logboek-leeg { color:#666; padding:12px; }
     </style>
 </head>
 <body>
@@ -463,6 +474,13 @@
         <h2 id="beheer-paneel-titel">Beheerdersomgeving</h2>
         <p id="beheer-status"></p>
         <p>Je bent ingelogd bij de SV Tuindorp-speelkaart.</p>
+        <section id="toestel-logboek">
+            <h3 style="margin:0 0 9px;">Logboek per speeltoestel</h3>
+            <label for="logboek-toestel">Kies een speeltoestel</label>
+            <select id="logboek-toestel" onchange="laadToestelLogboek()"><option value="">Kies een speeltoestel…</option></select>
+            <div id="logboek-status" aria-live="polite">Selecteer een toestel om de geschiedenis te bekijken.</div>
+            <div id="logboek-tabel-omhulsel"><table id="logboek-tabel"><thead><tr><th>Datum</th><th>Gebeurtenis</th><th>Status</th></tr></thead><tbody><tr><td class="logboek-leeg" colspan="3">Nog geen toestel geselecteerd.</td></tr></tbody></table></div>
+        </section>
         <section id="inspecteurs-paneel">
         <h3 style="margin:18px 0 6px;">Herstelwerkzaamheden ter controle</h3>
         <p>Hieronder staan werkzaamheden die als uitgevoerd zijn gemeld en nog door een inspecteur moeten worden gecontroleerd.</p>
@@ -528,6 +546,7 @@
     <input type="hidden" name="idToken" id="svtuindorp-id-token">
     <input type="hidden" name="nonce" id="svtuindorp-auth-nonce">
     <input type="hidden" name="controlePayload" id="svtuindorp-controle-payload">
+    <input type="hidden" name="logboekPayload" id="svtuindorp-logboek-payload">
 </form>
 
 
@@ -958,6 +977,42 @@ const kaartWachtwoord = 'tuindorp1954';
             </div>`;
     }
 
+    function vulLogboekToestellen() {
+        const select = document.getElementById('logboek-toestel');
+        if (!select) return;
+        const vorige = select.value;
+        select.innerHTML = '<option value="">Kies een speeltoestel…</option>';
+        beschikbareToestellen.forEach(t => {
+            const optie = document.createElement('option'); optie.value = t.id; optie.textContent = t.naam; select.appendChild(optie);
+        });
+        if (beschikbareToestellen.some(t => t.id === vorige)) select.value = vorige;
+        if (select.value) laadToestelLogboek();
+    }
+
+    function laadToestelLogboek() {
+        const toestelId = document.getElementById('logboek-toestel').value;
+        const status = document.getElementById('logboek-status');
+        const tbody = document.querySelector('#logboek-tabel tbody');
+        if (!toestelId) { status.textContent = 'Selecteer een toestel om de geschiedenis te bekijken.'; tbody.innerHTML = '<tr><td class="logboek-leeg" colspan="3">Nog geen toestel geselecteerd.</td></tr>'; return; }
+        if (!beheerderIngelogd || !beheerderIdToken) { status.textContent = 'Log opnieuw in om het logboek te bekijken.'; return; }
+        status.textContent = 'Logboek wordt opgehaald…'; tbody.innerHTML = '<tr><td class="logboek-leeg" colspan="3">Bezig met laden…</td></tr>';
+        const nonceBytes = new Uint8Array(16); window.crypto.getRandomValues(nonceBytes);
+        actieveLoginNonce = Array.from(nonceBytes).map(b => b.toString(16).padStart(2, '0')).join('');
+        const payload = { idToken: beheerderIdToken, toestelId: toestelId, nonce: actieveLoginNonce };
+        const form = document.getElementById('svtuindorp-auth-form'); form.action = beheerLoginEndpoint; form.method = 'post'; form.target = 'svtuindorpAuthFrame';
+        document.getElementById('svtuindorp-logboek-payload').value = JSON.stringify(payload); form.submit();
+    }
+
+    function toonToestelLogboek(regels) {
+        const tbody = document.querySelector('#logboek-tabel tbody'); const status = document.getElementById('logboek-status');
+        if (!Array.isArray(regels) || !regels.length) { tbody.innerHTML = '<tr><td class="logboek-leeg" colspan="3">Er zijn nog geen logboekregels voor dit toestel.</td></tr>'; status.textContent = '0 gebeurtenissen gevonden.'; return; }
+        tbody.innerHTML = regels.map(r => {
+            const detail = r.detail ? `<details><summary>Details</summary><div class="logboek-detail">${escapeHTML(r.detail)}</div></details>` : '';
+            return `<tr><td>${escapeHTML(r.datum || '—')}</td><td><strong>${escapeHTML(r.soort || 'Gebeurtenis')}</strong>${detail}</td><td>${escapeHTML(r.status || '—')}</td></tr>`;
+        }).join('');
+        status.textContent = regels.length + ' gebeurtenissen · nieuwste bovenaan.';
+    }
+
     function toonKeuringen() {
         const paneel = document.getElementById('inspecteurs-paneel');
         const lijst = document.getElementById('inspectie-wachtlijst');
@@ -1252,6 +1307,7 @@ if (sessionStorage.getItem('svtuindorpToegang') === 'ja') {
             document.getElementById('beheer-paneel-scherm').style.display = 'flex';
             toonKeuringen();
             vulInwinningToestellen();
+            vulLogboekToestellen();
             return;
         }
         document.getElementById('beheer-login-fout').textContent = '';
@@ -1332,9 +1388,20 @@ if (sessionStorage.getItem('svtuindorpToegang') === 'ja') {
     }
 
     window.addEventListener('message', function(event) {
-        if (!event.data || !['SVTUINDORP_AUTH', 'SVTUINDORP_INWINNING', 'SVTUINDORP_CONTROLE'].includes(event.data.type)) return;
+        if (!event.data || !['SVTUINDORP_AUTH', 'SVTUINDORP_INWINNING', 'SVTUINDORP_CONTROLE', 'SVTUINDORP_LOGBOEK'].includes(event.data.type)) return;
         if (!actieveLoginNonce || event.data.nonce !== actieveLoginNonce) return;
         actieveLoginNonce = '';
+
+        if (event.data.type === 'SVTUINDORP_LOGBOEK') {
+            document.getElementById('svtuindorp-logboek-payload').value = '';
+            const resultaat = event.data.resultaat || {};
+            if (resultaat.opgehaald) toonToestelLogboek(resultaat.regels || []);
+            else {
+                document.getElementById('logboek-status').textContent = resultaat.melding || 'Het logboek kon niet worden opgehaald.';
+                document.querySelector('#logboek-tabel tbody').innerHTML = '<tr><td class="logboek-leeg" colspan="3">Laden mislukt.</td></tr>';
+            }
+            return;
+        }
 
         if (event.data.type === 'SVTUINDORP_CONTROLE') {
             document.getElementById('svtuindorp-controle-payload').value = '';
@@ -1416,6 +1483,7 @@ if (sessionStorage.getItem('svtuindorpToegang') === 'ja') {
             document.getElementById('beheer-paneel-scherm').style.display = 'flex';
             toonKeuringen();
             vulInwinningToestellen();
+            vulLogboekToestellen();
         } else {
             beheerderIngelogd = false;
             beheerderIdToken = '';
@@ -1708,6 +1776,9 @@ if (sessionStorage.getItem('svtuindorpToegang') === 'ja') {
         beheerderIngelogd = false;
         beheerderIdToken = '';
         beheerderRol = 'beheerder';
+        const logboekSelect = document.getElementById('logboek-toestel'); if (logboekSelect) logboekSelect.value = '';
+        const logboekStatus = document.getElementById('logboek-status'); if (logboekStatus) logboekStatus.textContent = 'Log opnieuw in om het logboek te bekijken.';
+        const logboekBody = document.querySelector('#logboek-tabel tbody'); if (logboekBody) logboekBody.innerHTML = '<tr><td class="logboek-leeg" colspan="3">Niet ingelogd.</td></tr>';
         if (window.google && google.accounts && google.accounts.id) {
             google.accounts.id.disableAutoSelect();
         }
